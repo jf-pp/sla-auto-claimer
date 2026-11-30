@@ -1,6 +1,12 @@
 from abc import ABC, abstractmethod
 from typing import Callable, List, Optional
-from src.domain.entities import ClaimRecord, ClaimStatus, PlayerAccount, RedeemResult, VideoMetadata
+from src.domain.entities import (
+    AccountSummary,
+    ClaimRecord,
+    PlayerAccount,
+    RedeemResult,
+    VideoMetadata,
+)
 
 
 class IVideoProvider(ABC):
@@ -40,7 +46,16 @@ class IStorageRepository(ABC):
         pass
 
     @abstractmethod
+    def get_account_by_id(self, account_id: int) -> Optional[PlayerAccount]:
+        pass
+
+    @abstractmethod
     def get_account_by_pid(self, pid: str) -> Optional[PlayerAccount]:
+        pass
+
+    @abstractmethod
+    def get_account_summaries(self) -> List[AccountSummary]:
+        """Devuelve todas las cuentas enriquecidas con sus estadísticas de canje."""
         pass
 
     @abstractmethod
@@ -48,11 +63,21 @@ class IStorageRepository(ABC):
         pass
 
     @abstractmethod
+    def update_account_by_id(self, account_id: int, account: PlayerAccount) -> Optional[PlayerAccount]:
+        """Actualiza alias, PID, idioma, notas y estado de una cuenta existente por su ID."""
+        pass
+
+    @abstractmethod
     def toggle_account(self, pid: str, is_active: bool) -> bool:
         pass
 
     @abstractmethod
-    def delete_account(self, pid: str) -> bool:
+    def delete_account(self, pid: str, delete_history: bool = False) -> bool:
+        pass
+
+    @abstractmethod
+    def clear_account_errors(self, pid: str) -> int:
+        """Elimina registros con estado ERROR, RATE_LIMITED o INVALID_PID para permitir reintentar."""
         pass
 
     # --- Gestión de Videos Procesados (Caché Anti-Ban YouTube) ---
