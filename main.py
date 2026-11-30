@@ -1,8 +1,8 @@
 import argparse
 import os
-import webbrowser
 import threading
 import time
+import webbrowser
 import uvicorn
 from src.application.account_service import AccountService
 from src.application.claim_service import AutoClaimService
@@ -11,7 +11,14 @@ from src.infrastructure.database.sqlite_repo import SQLiteRepository
 from src.infrastructure.netmarble.netmarble_client import NetmarbleClient
 from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 from src.presentation.api_routes import create_web_app
-from src.presentation.cli import run_cli_manual, run_cli_status, run_cli_sync
+from src.presentation.cli import (
+    run_cli_account_add,
+    run_cli_account_remove,
+    run_cli_account_toggle,
+    run_cli_manual,
+    run_cli_status,
+    run_cli_sync,
+)
 
 
 def build_application_container(db_path: str = "data/sla_claimer.db"):
@@ -61,7 +68,23 @@ def main() -> None:
     parser.add_argument(
         "--status",
         action="store_true",
-        help="Muestra en consola las cuentas configuradas y estadísticas.",
+        help="Muestra en consola las cuentas configuradas con sus estadísticas detalladas.",
+    )
+    parser.add_argument(
+        "--account-add",
+        nargs="+",
+        metavar=("PID", "ALIAS"),
+        help="Agrega o actualiza una cuenta de jugador. Uso: --account-add <PID> [ALIAS] [NOTAS]",
+    )
+    parser.add_argument(
+        "--account-toggle",
+        metavar="PID",
+        help="Activa o pausa una cuenta de jugador por su PID.",
+    )
+    parser.add_argument(
+        "--account-remove",
+        metavar="PID",
+        help="Elimina una cuenta de jugador por su PID.",
     )
     parser.add_argument(
         "--host",
@@ -82,6 +105,21 @@ def main() -> None:
 
     args = parser.parse_args()
     account_service, claim_service, scheduler_service = build_application_container()
+
+    if args.account_add:
+        pid = args.account_add[0]
+        alias = args.account_add[1] if len(args.account_add) > 1 else f"Cuenta {pid[:6]}"
+        notes = " ".join(args.account_add[2:]) if len(args.account_add) > 2 else ""
+        run_cli_account_add(account_service, pid=pid, alias=alias, notes=notes)
+        return
+
+    if args.account_toggle:
+        run_cli_account_toggle(account_service, args.account_toggle)
+        return
+
+    if args.account_remove:
+        run_cli_account_remove(account_service, args.account_remove)
+        return
 
     if args.status:
         run_cli_status(account_service, claim_service)

@@ -1,8 +1,7 @@
 from dataclasses import asdict
 import os
-import threading
-from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException
+from typing import Dict, List, Optional
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -16,10 +15,15 @@ class AccountInput(BaseModel):
     alias: str = "Cuenta Principal"
     lang_cd: str = "ES_ES"
     is_active: bool = True
+    notes: str = ""
 
 
 class ToggleAccountInput(BaseModel):
     is_active: bool
+
+
+class AccountsImportInput(BaseModel):
+    accounts: List[Dict]
 
 
 class ManualRedeemInput(BaseModel):
@@ -44,7 +48,7 @@ def create_web_app(
     app = FastAPI(
         title="SLA Auto-Claimer API & Dashboard",
         description="Sistema automatizado Anti-Ban por capas para canjear códigos de Solo Leveling: ARISE",
-        version="1.0.0",
+        version="1.1.0",
     )
 
     base_web_dir = os.path.join(os.path.dirname(__file__), "web")
@@ -63,8 +67,8 @@ def create_web_app(
         return HTMLResponse("<h1>Dashboard template not found</h1>", status_code=404)
 
     @router.get("/dashboard")
-    def get_dashboard_data():
-        summary = claim_service.get_dashboard_summary()
+    def get_dashboard_data(account_pid: Optional[str] = Query(default=None)):
+        summary = claim_service.get_dashboard_summary(account_pid=account_pid)
         return {
             "is_running": summary["is_running"],
             "status_message": summary["status_message"],
@@ -77,6 +81,7 @@ def create_web_app(
             },
             "last_video": asdict(summary["last_video"]) if summary["last_video"] else None,
             "accounts": [asdict(a) for a in summary["accounts"]],
+            "account_summaries": [asdict(s) for s in summary["account_summaries"]],
             "history": [asdict(h) for h in summary["history"]],
             "live_logs": summary["live_logs"],
         }
@@ -107,9 +112,19 @@ def create_web_app(
         background_tasks.add_task(claim_service.redeem_manual_codes, raw_codes=payload.codes)
         return {"status": "STARTED", "message": "Canje manual iniciado con protección Anti-Ban."}
 
+    # --- Endpoints Avanzados de Gestión de Cuentas de Jugadores ---
     @router.get("/accounts")
     def list_accounts():
-        return [asdict(a) for a in account_service.list_accounts(only_active=False)]
+        return [asdict(s) for s in account_service.list_account_summaries()]
+
+    @router.get("/accounts/export")
+    def export_accounts():
+        return account_service.export_accounts_payload()
+
+    @router.post("/accounts/import")
+    def import_accounts(payload: AccountsImportInput):
+        result = account_service.import_accounts_payload(payload.accounts)
+        return result
 
     @router.post("/accounts")
     def upsert_account(payload: AccountInput):
@@ -119,6 +134,22 @@ def create_web_app(
                 alias=payload.alias,
                 lang_cd=payload.lang_cd,
                 is_active=payload.is_active,
+                notes=payload.notes,
+            )
+            return asdict(acc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.put("/accounts/{account_id}")
+    def update_account_by_id(account_id: int, payload: AccountInput):
+        try:
+            acc = account_service.update_account(
+                account_id=account_id,
+                pid=payload.pid,
+                alias=payload.alias,
+                lang_cd=payload.lang_cd,
+                is_active=payload.is_active,
+                notes=payload.notes,
             )
             return asdict(acc)
         except ValueError as exc:
@@ -131,12 +162,17 @@ def create_web_app(
             raise HTTPException(status_code=404, detail="Cuenta no encontrada.")
         return {"pid": pid.upper(), "is_active": payload.is_active}
 
+    @router.post("/accounts/{pid}/reset-errors")
+    def reset_account_errors(pid: str):
+        cleared = account_service.reset_account_errors(pid)
+        return {"pid": pid.upper(), "cleared_records": cleared}
+
     @router.delete("/accounts/{pid}")
-    def delete_account(pid: str):
-        deleted = account_service.remove_account(pid)
+    def delete_account(pid: str, delete_history: bool = Query(default=False)):
+        deleted = account_service.remove_account(pid, delete_history=delete_history)
         if not deleted:
             raise HTTPException(status_code=404, detail="Cuenta no encontrada.")
-        return {"deleted": True, "pid": pid.upper()}
+        return {"deleted": True, "pid": pid.upper(), "deleted_history": delete_history}
 
     @router.post("/scheduler")
     def configure_scheduler(payload: SchedulerInput):

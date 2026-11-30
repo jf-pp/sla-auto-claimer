@@ -32,18 +32,62 @@ def run_cli_manual(claim_service: AutoClaimService, codes: List[str]) -> None:
 
 
 def run_cli_status(account_service: AccountService, claim_service: AutoClaimService) -> None:
-    """Muestra el estado de cuentas e historial en consola."""
+    """Muestra el estado detallado de cuentas (con estadísticas individuales) e historial en consola."""
     summary = claim_service.get_dashboard_summary()
     print("=" * 72)
-    print("  ESTADO DEL SISTEMA SLA AUTO-CLAIMER")
+    print("  ESTADO DEL SISTEMA SLA AUTO-CLAIMER & GESTOR DE CUENTAS")
     print("=" * 72)
-    print("  Cuentas configuradas:")
-    for acc in account_service.list_accounts():
-        state = "ACTIVA" if acc.is_active else "PAUSADA"
-        print(f"    - [{state}] {acc.alias}: {acc.pid} ({acc.lang_cd})")
+    print("  Cuentas de Jugador registradas:")
+    for item in account_service.list_account_summaries():
+        acc = item.account
+        state = "ACTIVA " if acc.is_active else "PAUSADA"
+        alert = " [⚠ PID INVÁLIDO]" if item.has_invalid_pid_alert else ""
+        notes_str = f" — {acc.notes}" if acc.notes else ""
+        print(
+            f"    #{acc.id} [{state}] {acc.alias}: {acc.pid} ({acc.lang_cd}){alert}{notes_str}\n"
+            f"        ↳ Éxitos: {item.success_count} | Ya usados: {item.already_used_count} | "
+            f"Errores: {item.error_count} | Último canje: {item.last_claimed_at or 'N/A'}"
+        )
     print("-" * 72)
     stats = summary["stats"]
-    print(f"  Total registros : {stats['total_claims']}")
-    print(f"  Exitosos        : {stats['success_count']}")
-    print(f"  Ya usados/Exp.  : {stats['already_used_count'] + stats['expired_or_invalid_count']}")
+    print(f"  Total registros globales : {stats['total_claims']}")
+    print(f"  Total canjes exitosos    : {stats['success_count']}")
+    print(f"  Total usados/expirados   : {stats['already_used_count'] + stats['expired_or_invalid_count']}")
     print("=" * 72)
+
+
+def run_cli_account_add(
+    account_service: AccountService,
+    pid: str,
+    alias: str,
+    lang_cd: str = "ES_ES",
+    notes: str = "",
+) -> None:
+    """Agrega o actualiza una cuenta desde la CLI con validación Anti-Ban."""
+    try:
+        acc = account_service.upsert_account(pid=pid, alias=alias, lang_cd=lang_cd, is_active=True, notes=notes)
+        print(f"✓ Cuenta guardada con éxito: #{acc.id} [{acc.alias}] PID={acc.pid} ({acc.lang_cd})")
+    except ValueError as exc:
+        print(f"✗ Error de validación Anti-Ban: {exc}")
+
+
+def run_cli_account_toggle(account_service: AccountService, pid: str) -> None:
+    """Alterna el estado activo/pausado de una cuenta por su PID."""
+    accounts = account_service.list_accounts(only_active=False)
+    target = next((a for a in accounts if a.pid == pid.strip().upper()), None)
+    if not target:
+        print(f"✗ No se encontró ninguna cuenta con PID {pid.strip().upper()}")
+        return
+    new_state = not target.is_active
+    account_service.set_account_active(target.pid, new_state)
+    state_label = "ACTIVA" if new_state else "PAUSADA"
+    print(f"✓ Cuenta [{target.alias}] ({target.pid}) ahora está {state_label}.")
+
+
+def run_cli_account_remove(account_service: AccountService, pid: str) -> None:
+    """Elimina una cuenta desde la CLI."""
+    deleted = account_service.remove_account(pid)
+    if deleted:
+        print(f"✓ Cuenta {pid.strip().upper()} eliminada correctamente.")
+    else:
+        print(f"✗ No se encontró ninguna cuenta con PID {pid.strip().upper()}.")
