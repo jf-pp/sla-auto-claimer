@@ -174,7 +174,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             payload, 200, "NOVUDCOUP", "4406E06539DD4EB1B8764B08A675A43F"
         )
         self.assertEqual(res.status, ClaimStatus.SUCCESS)
-        self.assertEqual(res.reward_name, "Custom Draw Ticket x10")
+        self.assertEqual(res.reward_name, "Ticket de Selección Personalizada x10")
 
         # Payload real en coreano cuando el código ya fue usado (HUNT3RGU1DE)
         used_payload = {
@@ -186,6 +186,42 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             used_payload, 400, "HUNT3RGU1DE", "4406E06539DD4EB1B8764B08A675A43F"
         )
         self.assertEqual(res_used.status, ClaimStatus.ALREADY_USED)
+        self.assertEqual(
+            res_used.message,
+            "Has superado el límite de canjes para este cupón (Ya fue reclamado).",
+        )
+
+        # Payload real en coreano cuando el código es incorrecto/inválido (ej. cuando lleva errorCode 24004 pero texto गलत)
+        invalid_payload = {
+            "httpStatus": 400,
+            "errorCode": 24004,
+            "errorMessage": "잘못된 쿠폰 번호입니다. 쿠폰을 다시 확인한 후 입력해 주세요.",
+        }
+        res_invalid = NetmarbleClient._evaluate_netmarble_payload(
+            invalid_payload, 400, "FAKECODE", "4406E06539DD4EB1B8764B08A675A43F"
+        )
+        self.assertEqual(res_invalid.status, ClaimStatus.INVALID)
+        self.assertEqual(
+            res_invalid.message,
+            "Número de cupón incorrecto o inexistente. Por favor, verifica el código e inténtalo de nuevo.",
+        )
+
+    def test_response_translator_fallback_for_unknown_messages(self):
+        from src.domain.translations import ResponseTranslator
+
+        # Si el mensaje existe en el archivo de traducción, lo devuelve en español
+        known = "이미 쿠폰을 사용하였거나, 유효기간이 지난 쿠폰입니다. 쿠폰을 다시 확인한 후 입력해 주세요"
+        self.assertEqual(
+            ResponseTranslator.translate_message(known),
+            "Este cupón ya fue utilizado o su fecha de validez ha expirado. Verifica el código.",
+        )
+
+        # Si aparece algo nuevo que no está en el archivo de traducción, lo muestra TAL CUAL
+        unknown_new_msg = "새로운 서버 점검 안내 메시지입니다 (Code 9999)"
+        self.assertEqual(
+            ResponseTranslator.translate_message(unknown_new_msg),
+            unknown_new_msg,
+        )
 
     def test_player_account_manager_validation_stats_and_export(self):
         with tempfile.TemporaryDirectory() as tmpdir:

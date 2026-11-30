@@ -333,6 +333,45 @@
   <script>
     let currentHistoryFilterPid = null;
     let cachedAccountSummaries = [];
+    let frontendTranslations = {
+      messages: {},
+      statuses: {
+        SUCCESS: 'RECLAMADO',
+        ALREADY_USED: 'YA USADO',
+        EXPIRED: 'EXPIRADO',
+        INVALID: 'CÓDIGO INVÁLIDO',
+        INVALID_PID: 'PID INVÁLIDO',
+        RATE_LIMITED: 'LÍMITE WAF',
+        SKIPPED_LOCAL: 'OMITIDO (CACHÉ)',
+        ERROR: 'ERROR'
+      },
+      rewards: {}
+    };
+
+    function translateMessage(msg) {
+      if (!msg) return '';
+      const clean = msg.trim();
+      if (frontendTranslations.messages[clean]) {
+        return frontendTranslations.messages[clean];
+      }
+      const noDot = clean.replace(/\.$/, '');
+      if (frontendTranslations.messages[noDot]) {
+        return frontendTranslations.messages[noDot];
+      }
+      // Si aparece algo nuevo que no está en el archivo de traducción, mostrarlo tal cual
+      return msg;
+    }
+
+    function translateLogLine(line) {
+      if (!line) return '';
+      let out = line;
+      for (const [orig, esp] of Object.entries(frontendTranslations.messages)) {
+        if (orig && out.includes(orig)) {
+          out = out.split(orig).join(esp);
+        }
+      }
+      return out;
+    }
 
     function statusBadge(status) {
       const styles = {
@@ -344,7 +383,8 @@
         RATE_LIMITED: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
       };
       const cls = styles[status] || 'bg-slate-700 text-slate-300 border-slate-600';
-      return `<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full border ${cls}">${status}</span>`;
+      const label = (frontendTranslations.statuses && frontendTranslations.statuses[status]) || status;
+      return `<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full border ${cls}" title="${status}">${label}</span>`;
     }
 
     function validatePidLive() {
@@ -508,10 +548,14 @@
           renderVideoCard(data.last_video);
         }
 
-        // Logs en vivo
+        if (data.translations) {
+          frontendTranslations = data.translations;
+        }
+
+        // Logs en vivo (traducidos al español o tal cual si es nuevo)
         if (data.live_logs && data.live_logs.length > 0) {
           const logsBox = document.getElementById('liveLogsBox');
-          logsBox.textContent = data.live_logs.join('\n');
+          logsBox.textContent = data.live_logs.map(translateLogLine).join('\n');
           logsBox.scrollTop = logsBox.scrollHeight;
         }
 
@@ -535,7 +579,7 @@
               <td class="py-3 px-4">${statusBadge(item.status)}</td>
               <td class="py-3 px-4 text-slate-300">
                 ${item.reward_name ? `<span class="font-semibold text-sky-300">${item.reward_name}</span> — ` : ''}
-                <span class="text-xs text-slate-400">${item.message || ''}</span>
+                <span class="text-xs text-slate-300">${translateMessage(item.message || '')}</span>
               </td>
               <td class="py-3 px-4 font-mono text-xs text-slate-400">${item.account_pid.slice(0, 8)}...${item.account_pid.slice(-4)}</td>
               <td class="py-3 px-4 text-xs text-slate-400">${item.source_video_id}</td>

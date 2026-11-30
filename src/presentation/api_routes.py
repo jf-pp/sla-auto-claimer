@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from src.application.account_service import AccountService
 from src.application.claim_service import AutoClaimService
 from src.application.scheduler_service import SchedulerService
+from src.domain.translations import ResponseTranslator
 
 
 class AccountInput(BaseModel):
@@ -84,7 +85,12 @@ def create_web_app(
             "account_summaries": [asdict(s) for s in summary["account_summaries"]],
             "history": [asdict(h) for h in summary["history"]],
             "live_logs": summary["live_logs"],
+            "translations": ResponseTranslator.get_frontend_dictionary(),
         }
+
+    @router.get("/translations")
+    def get_translations():
+        return ResponseTranslator.get_frontend_dictionary()
 
     @router.get("/youtube/preview")
     def preview_latest_youtube_video():

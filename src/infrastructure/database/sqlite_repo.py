@@ -10,6 +10,7 @@ from src.domain.entities import (
     VideoMetadata,
 )
 from src.domain.ports import IStorageRepository
+from src.domain.translations import ResponseTranslator
 
 
 class SQLiteRepository(IStorageRepository):
@@ -75,6 +76,17 @@ class SQLiteRepository(IStorageRepository):
             cols = [row["name"] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()]
             if "notes" not in cols:
                 conn.execute("ALTER TABLE accounts ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+            # Re-clasificar registros antiguos donde Netmarble devolvió "잘못된 쿠폰 번호입니다" (código inválido)
+            # pero se habían guardado como ALREADY_USED por tener errorCode 24004
+            conn.execute(
+                """
+                UPDATE claim_history
+                SET status = ?
+                WHERE status = ? AND message LIKE '%잘못된 쿠폰 번호입니다%'
+                """,
+                (ClaimStatus.INVALID.value, ClaimStatus.ALREADY_USED.value),
+            )
 
     @staticmethod
     def _row_to_account(row: sqlite3.Row) -> PlayerAccount:
@@ -366,8 +378,8 @@ class SQLiteRepository(IStorageRepository):
                     account_pid=row["account_pid"],
                     coupon_code=row["coupon_code"],
                     status=ClaimStatus(row["status"]),
-                    reward_name=row["reward_name"],
-                    message=row["message"],
+                    reward_name=ResponseTranslator.translate_reward(row["reward_name"]),
+                    message=ResponseTranslator.translate_message(row["message"]),
                     source_video_id=row["source_video_id"],
                     claimed_at=row["claimed_at"],
                 )
