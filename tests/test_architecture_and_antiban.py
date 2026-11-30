@@ -187,6 +187,56 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         )
         self.assertEqual(res_used.status, ClaimStatus.ALREADY_USED)
 
+    def test_player_account_manager_validation_stats_and_export(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_accounts.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 1. Validación Anti-Ban de formato PID (debe rechazar nombres cortos o inválidos)
+            with self.assertRaises(ValueError):
+                acc_service.upsert_account(pid="SungJinWoo", alias="PID Malo")
+
+            # 2. Edición completa de cuenta por ID (con migración en cascada de PID)
+            initial_accounts = acc_service.list_accounts()
+            self.assertEqual(len(initial_accounts), 1)
+            acc_id = initial_accounts[0].id
+            assert acc_id is not None
+
+            updated = acc_service.update_account(
+                account_id=acc_id,
+                pid="4406E06539DD4EB1B8764B08A675A43F",
+                alias="Cuenta Monarca Principal",
+                lang_cd="EN_US",
+                is_active=True,
+                notes="Servidor Global",
+            )
+            self.assertEqual(updated.alias, "Cuenta Monarca Principal")
+            self.assertEqual(updated.lang_cd, "EN_US")
+            self.assertEqual(updated.notes, "Servidor Global")
+
+            # 3. Exportar e Importar JSON
+            exported = acc_service.export_accounts_payload()
+            self.assertEqual(exported["count"], 1)
+
+            import_res = acc_service.import_accounts_payload(
+                [
+                    {
+                        "pid": "11112222333344445555666677778888",
+                        "alias": "Cuenta Importada F2P",
+                        "lang_cd": "ES_ES",
+                        "is_active": True,
+                        "notes": "Secundaria",
+                    },
+                    {"pid": "INVALID_SHORT", "alias": "Basura"},
+                ]
+            )
+            self.assertEqual(import_res["imported"], 1)
+            self.assertEqual(import_res["skipped"], 1)
+
+            summaries = acc_service.list_account_summaries()
+            self.assertEqual(len(summaries), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
