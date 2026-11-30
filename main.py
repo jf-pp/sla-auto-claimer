@@ -21,10 +21,30 @@ from src.presentation.cli import (
 )
 
 
+def _load_local_env(env_path: str = ".env") -> None:
+    """Carga variables desde el archivo local .env (ignorado por Git) si existe."""
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                clean = line.strip()
+                if not clean or clean.startswith("#") or "=" not in clean:
+                    continue
+                key, val = clean.split("=", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+    except Exception:
+        pass
+
+
 def build_application_container(db_path: str = "data/sla_claimer.db"):
     """Raíz de Composición (Inyección de Dependencias de la Arquitectura por Capas).
     Conecta Infraestructura -> Dominio -> Aplicación -> Presentación.
     """
+    _load_local_env()
     default_pid = os.getenv("SLA_DEFAULT_PID", "4406E06539DD4EB1B8764B08A675A43F")
     channel_url = os.getenv("SLA_YOUTUBE_CHANNEL", "https://www.youtube.com/@NomidorLeveling/videos")
 
