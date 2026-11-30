@@ -22,21 +22,30 @@ class CodeExtractor:
         "ANDROID", "WINDOWS", "IPHONE", "GOOGLE", "APPLE", "STORE", "STEAM",
         "HTTPS", "HTTP", "SOLOLV", "COUPON", "REWARD", "GAMECODE", "LANGCD",
         "ES_ES", "EN_US", "CONTACTO", "NEGOCIOS", "EMAIL", "GMAIL", "COM",
+        # Palabras de títulos de videos recomendados en la descripción de @NomidorLeveling
+        "RULETA", "DIARIA", "SEMANAL", "COMPLETA", "NOVIEMBRE", "DICIEMBRE",
+        "OCTUBRE", "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+        "JULIO", "AGOSTO", "SEPTIEMBRE", "KAMISH", "THALIA", "GREMIO",
+        "OSCURIDAD", "PARTNER", "ESTRATEGIA", "ESTRATEGIAS", "ARMAS", "FUEGO",
     }
 
     # Encabezados típicos donde @NomidorLeveling u otros creadores listan los códigos
     SECTION_HEADERS = (
-        r"c[oó]digos?\s*(?:activos?|nuevos?|del?\s*juego|de\s*regalo|disponibles?|sla)?",
-        r"cupones?\s*(?:activos?|nuevos?|disponibles?)?",
+        r"v[aá]lidos?\s*hasta\s*el",
+        r"c[oó]digos?\s*(?:activos?|nuevos?|del?\s*juego|de\s*regalo|disponibles?|sla)",
+        r"cupones?\s*(?:activos?|nuevos?|disponibles?)",
         r"active\s*codes?",
         r"redeem\s*codes?",
-        r"coupon\.netmarble\.com/sololv",
     )
 
     # Encabezados o patrones que marcan el fin de la sección de códigos
     SECTION_ENDERS = (
+        r"quieres\s*m[aá]s\s*contenido",
+        r"mira\s*estos\s*videos",
+        r"gu[ií]a\s*completa",
         r"redes\s*sociales",
         r"s[ií]gueme\s*en",
+        r"publicidad",
         r"contacto",
         r"cap[ií]tulos",
         r"marcas\s*de\s*tiempo",
@@ -64,7 +73,7 @@ class CodeExtractor:
         codes = cls._parse_candidates_from_lines(target_lines, strict_mode=False)
 
         # 3. Si no había un encabezado explícito o no se hallaron códigos ahí,
-        # buscar en toda la descripción con modo estricto
+        # buscar en toda la descripción en modo estricto (solo líneas que contienen 1 código puro)
         if not codes:
             codes = cls._parse_candidates_from_lines(lines, strict_mode=True)
 
@@ -72,7 +81,7 @@ class CodeExtractor:
 
     @classmethod
     def _isolate_code_section(cls, lines: List[str]) -> List[str]:
-        """Busca el bloque de líneas inmediatamente posterior a 'Códigos:' o 'coupon.netmarble.com/sololv'."""
+        """Busca el bloque de líneas inmediatamente posterior a '(Valido hasta el...)' o 'Códigos:'."""
         header_regex = re.compile("|".join(cls.SECTION_HEADERS), re.IGNORECASE)
         ender_regex = re.compile("|".join(cls.SECTION_ENDERS), re.IGNORECASE)
 
@@ -83,7 +92,6 @@ class CodeExtractor:
             if not in_section:
                 if header_regex.search(line):
                     in_section = True
-                    # Si en la misma línea después de ":" hay un código, la conservamos
                     if ":" in line:
                         after_colon = line.split(":", 1)[1].strip()
                         if after_colon:
@@ -91,12 +99,10 @@ class CodeExtractor:
                     continue
             else:
                 if ender_regex.search(line):
-                    # Si encontramos otra sección de códigos más abajo, seguimos; si es final de bloque, salimos
                     if not header_regex.search(line):
                         in_section = False
                         continue
                 section_lines.append(line)
-                # Limitar ventana de sección a máximo 25 líneas para no tragar toda la descripción
                 if len(section_lines) >= 25:
                     in_section = False
 
@@ -109,22 +115,19 @@ class CodeExtractor:
         seen: Set[str] = set()
 
         for line in lines:
-            # Patrón A: Línea que empieza con viñeta, guion, flecha o contiene "Código: XXXXX"
-            # Ej: "- HUNT3RGU1DE (10 tickets)" o "• SLARISE2026 - 1000 Piedras" o "HUNT3RGU1DE"
-            cleaned_line = re.sub(r"^[\-\*\•\>\👉\✅\🎁\🔥\⚡\d\.\)\s]+", "", line).strip()
+            # Limpiar SOLO viñetas o emojis al inicio (NUNCA borrar dígitos iniciales como en '25THANNIV'!)
+            cleaned_line = re.sub(r"^[\-\*\•\>\👉\✅\🎁\🔥\⚡\s]+", "", line).strip()
+            # Si empieza con numeración de lista tipo "1. CODE" o "2) CODE" (un dígito seguido de punto/paréntesis y espacio)
+            cleaned_line = re.sub(r"^\d{1,2}[\.\)]\s+", "", cleaned_line).strip()
 
-            # Si tiene guion separador de recompensa (ej. "CODE123 - 500 Essence Stones" o "CODE123 : 500")
+            # Si tiene guion separador de recompensa (ej. "CODE123 - 500 Essence Stones" o "CODE123 (10 tickets)")
             first_segment = re.split(r"\s+[\-\–\—\:\(\|]\s+|\s*\(", cleaned_line)[0].strip()
 
             candidates_in_line: List[str] = []
 
-            # Si el primer segmento es una sola palabra en MAYÚSCULAS/NÚMEROS de 6 a 18 caracteres:
+            # un código de SLA en @NomidorLeveling siempre viene como un token único en su segmento
             if re.fullmatch(r"[A-Z0-9]{6,18}", first_segment):
                 candidates_in_line.append(first_segment)
-            elif not strict_mode:
-                # Buscar tokens en mayúsculas/números dentro de la línea de la sección de códigos
-                tokens = re.findall(r"\b[A-Z0-9]{6,18}\b", cleaned_line)
-                candidates_in_line.extend(tokens)
 
             for candidate in candidates_in_line:
                 if cls.is_valid_coupon_format(candidate, strict=strict_mode) and candidate not in seen:
@@ -146,7 +149,7 @@ class CodeExtractor:
         if not re.fullmatch(r"[A-Z0-9]+", token):
             return False
 
-        # No puede ser puramente numérico (ej. años o cantidades "1000000")
+        # No puede ser puramente numérico
         if token.isdigit():
             return False
 
@@ -154,13 +157,10 @@ class CodeExtractor:
         if token in cls.STOPWORDS:
             return False
 
-        # No puede ser un PID de jugador (32 caracteres hexadecimales, ya filtrado por longitud <= 18,
-        # pero por seguridad descartamos cadenas hexadecimales largas de >= 16 chars)
+        # Descartar cadenas hexadecimales largas (>= 16 chars)
         if len(token) >= 16 and re.fullmatch(r"[0-9A-F]+", token):
             return False
 
-        # En modo estricto (fuera de una sección explícita de "Códigos:"),
-        # exigimos que tenga al menos un número o que sea de longitud >= 7 sin vocales típicas en español
         if strict:
             has_digit = any(ch.isdigit() for ch in token)
             if not has_digit and len(token) < 8:
