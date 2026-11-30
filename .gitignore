@@ -1,0 +1,65 @@
+# ==========================================
+# Python & Entornos Virtuales
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Entornos virtuales
+.venv/
+venv/
+ENV/
+env/
+
+# ==========================================
+# Datos Locales, Cuentas (PID) y Secretos
+# (Protección de Privacidad y Anti-Ban)
+# ==========================================
+.env
+.env.*
+!.env.example
+
+# Base de datos SQLite local (contiene tus PIDs e historial)
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.sqlite
+data/*.json
+
+# ==========================================
+# Logs, Testing y Caché de Herramientas
+# ==========================================
+*.log
+logs/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ==========================================
+# Editores y Sistema Operativo
+# ==========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
