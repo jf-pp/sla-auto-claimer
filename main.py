@@ -1,0 +1,121 @@
+import argparse
+import os
+import webbrowser
+import threading
+import time
+import uvicorn
+from src.application.account_service import AccountService
+from src.application.claim_service import AutoClaimService
+from src.application.scheduler_service import SchedulerService
+from src.infrastructure.database.sqlite_repo import SQLiteRepository
+from src.infrastructure.netmarble.netmarble_client import NetmarbleClient
+from src.infrastructure.youtube.youtube_provider import YouTubeProvider
+from src.presentation.api_routes import create_web_app
+from src.presentation.cli import run_cli_manual, run_cli_status, run_cli_sync
+
+
+def build_application_container(db_path: str = "data/sla_claimer.db"):
+    """Raíz de Composición (Inyección de Dependencias de la Arquitectura por Capas).
+    Conecta Infraestructura -> Dominio -> Aplicación -> Presentación.
+    """
+    default_pid = os.getenv("SLA_DEFAULT_PID", "4406E06539DD4EB1B8764B08A675A43F")
+    channel_url = os.getenv("SLA_YOUTUBE_CHANNEL", "https://www.youtube.com/@NomidorLeveling/videos")
+
+    # 1. Capa de Infraestructura
+    repo = SQLiteRepository(db_path=db_path)
+    video_provider = YouTubeProvider(channel_url=channel_url)
+    coupon_redeemer = NetmarbleClient()
+
+    # 2. Capa de Aplicación
+    account_service = AccountService(repo=repo, default_pid=default_pid)
+    claim_service = AutoClaimService(
+        repo=repo,
+        video_provider=video_provider,
+        coupon_redeemer=coupon_redeemer,
+    )
+    scheduler_service = SchedulerService(claim_service=claim_service)
+
+    return account_service, claim_service, scheduler_service
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="SLA Auto-Claimer — Sistema por capas Anti-Ban para Solo Leveling: ARISE"
+    )
+    parser.add_argument(
+        "--cli",
+        action="store_true",
+        help="Ejecuta la búsqueda en @NomidorLeveling y canje en modo consola (sin abrir servidor web).",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Fuerza re-verificar el último video aunque ya esté en caché.",
+    )
+    parser.add_argument(
+        "--redeem",
+        nargs="+",
+        metavar="CODE",
+        help="Canjea uno o más códigos manualmente desde la consola.",
+    )
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help="Muestra en consola las cuentas configuradas y estadísticas.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host para la interfaz gráfica web (por defecto: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Puerto para la interfaz gráfica web (por defecto: 8000).",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="No abrir automáticamente el navegador al iniciar la interfaz web.",
+    )
+
+    args = parser.parse_args()
+    account_service, claim_service, scheduler_service = build_application_container()
+
+    if args.status:
+        run_cli_status(account_service, claim_service)
+        return
+
+    if args.redeem:
+        run_cli_manual(claim_service, args.redeem)
+        return
+
+    if args.cli:
+        run_cli_sync(claim_service, force=args.force)
+        return
+
+    # Por defecto: Iniciar la Interfaz Gráfica Web + API REST
+    app = create_web_app(
+        account_service=account_service,
+        claim_service=claim_service,
+        scheduler_service=scheduler_service,
+    )
+
+    url = f"http://{args.host}:{args.port}"
+    print("=" * 72)
+    print("  SOLO LEVELING: ARISE — AUTO-CLAIMER (INTERFAZ WEB + API)")
+    print(f"  Panel disponible en: {url}")
+    print("=" * 72)
+
+    if not args.no_browser:
+        def _open_browser():
+            time.sleep(1.2)
+            webbrowser.open(url)
+        threading.Thread(target=_open_browser, daemon=True).start()
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

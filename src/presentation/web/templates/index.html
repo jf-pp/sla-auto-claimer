@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SLA Auto-Claimer | Solo Leveling: ARISE</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            monarch: {
+              900: '#070913',
+              800: '#0e1326',
+              700: '#161f3d',
+              accent: '#7c3aed',
+              glow: '#38bdf8'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at top right, #1e1b4b, #070913 60%);
+      color: #e2e8f0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+    .glass-card {
+      background: rgba(14, 19, 38, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(124, 58, 237, 0.28);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    .glow-border:hover {
+      border-color: rgba(56, 189, 248, 0.6);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.2);
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+  <div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- ENCABEZADO -->
+    <header class="glass-card rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-600 to-sky-500 flex items-center justify-center shadow-lg shadow-violet-600/30 font-bold text-xl">
+          SLA
+        </div>
+        <div>
+          <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold tracking-wide text-white">Solo Leveling: ARISE — Auto-Claimer</h1>
+            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              Escudo Anti-Ban Activo
+            </span>
+          </div>
+          <p class="text-sm text-slate-400 mt-0.5">
+            Arquitectura por Capas • Fuente: <a href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="text-sky-400 hover:underline">@NomidorLeveling</a> • Portal: <a href="https://coupon.netmarble.com/sololv" target="_blank" class="text-violet-400 hover:underline">coupon.netmarble.com/sololv</a>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="btnPreviewYoutube" onclick="previewYoutube()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
+          🔍 Ver Último Video
+        </button>
+        <button id="btnSyncClaim" onclick="triggerSync(false)" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
+          ⚡ Buscar y Reclamar Códigos Nuevos
+        </button>
+      </div>
+    </header>
+
+    <!-- ALERTA CIRCUIT BREAKER -->
+    <div id="circuitBreakerAlert" class="hidden rounded-2xl p-4 bg-red-950/90 border border-red-500/60 text-red-200 flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-red-400">🛑 Circuit Breaker Anti-Baneo Activado</h3>
+        <p class="text-sm">Se detectó una alerta del servidor (WAF / Rate Limit o PID inválido). La cola fue detenida automáticamente para proteger tu cuenta e IP.</p>
+      </div>
+    </div>
+
+    <!-- TARJETAS DE ESTADÍSTICAS Y ESTADO -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass-card rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-slate-400">Estado del Motor</span>
+        <div class="mt-2 flex items-center gap-2">
+          <span id="statusDot" class="w-3 h-3 rounded-full bg-emerald-400"></span>
+          <p id="statusText" class="text-sm font-semibold text-white truncate">Listo (En espera)</p>
+        </div>
+        <p class="text-xs text-slate-400 mt-2">Jitter Humano: 9.0s – 17.5s entre códigos</p>
+      </div>
+
+      <div class="glass-card rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-slate-400">Códigos Reclamados (Éxito)</span>
+        <p id="statSuccess" class="text-3xl font-bold text-emerald-400 mt-1">0</p>
+        <p class="text-xs text-slate-400 mt-1">Enviados al buzón del juego</p>
+      </div>
+
+      <div class="glass-card rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-slate-400">Omitidos / Ya Usados</span>
+        <p id="statUsed" class="text-3xl font-bold text-amber-400 mt-1">0</p>
+        <p class="text-xs text-slate-400 mt-1">Bloqueados localmente sin repetir tráfico</p>
+      </div>
+
+      <div class="glass-card rounded-2xl p-5">
+        <span class="text-xs uppercase tracking-wider text-slate-400">Cuentas Configuradas</span>
+        <p id="statAccounts" class="text-3xl font-bold text-sky-400 mt-1">1 / 1</p>
+        <p class="text-xs text-slate-400 mt-1">Soporte multi-cuenta habilitado</p>
+      </div>
+    </section>
+
+    <!-- GRID PRINCIPAL: IZQUIERDA (VIDEO + CONSOLA + MANUAL) / DERECHA (CUENTAS + SCHEDULER) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+      <!-- COLUMNA IZQUIERDA (2/3) -->
+      <div class="lg:col-span-2 space-y-6">
+
+        <!-- ÚLTIMO VIDEO DE @NOMIDORLEVELING -->
+        <div class="glass-card rounded-2xl p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              📺 Último Video de @NomidorLeveling
+            </h2>
+            <button onclick="triggerSync(true)" class="text-xs text-sky-400 hover:underline">
+              Re-analizar video actual
+            </button>
+          </div>
+
+          <div id="videoCardContent" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <a id="videoTitle" href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="font-semibold text-sky-300 hover:underline">
+                  Pulsa "Ver Último Video" o "Buscar y Reclamar" para consultar el canal
+                </a>
+                <p id="videoMeta" class="text-xs text-slate-400 mt-0.5">Modo: Feed RSS XML + yt-dlp Metadata (0% Scraping HTML)</p>
+              </div>
+            </div>
+            <div>
+              <span class="text-xs font-medium text-slate-400">Códigos detectados en la descripción:</span>
+              <div id="videoCodesList" class="flex flex-wrap gap-2 mt-2">
+                <span class="text-xs text-slate-500 italic">Sin códigos cargados aún</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CANJE MANUAL DE CÓDIGOS -->
+        <div class="glass-card rounded-2xl p-6 space-y-3">
+          <h2 class="text-lg font-bold text-white">🎁 Reclamar Código(s) Manualmente</h2>
+          <p class="text-xs text-slate-400">
+            Si encuentras un código en un directo o evento, escríbelo aquí (puedes separar varios por coma o espacio). Se procesará en todas tus cuentas activas con protección Anti-Ban.
+          </p>
+          <div class="flex flex-col sm:flex-row gap-3">
+            <input
+              id="manualCodesInput"
+              type="text"
+              placeholder="Ej: HUNT3RGU1DE, SLARISE2026"
+              class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase focus:outline-none focus:border-violet-500"
+            />
+            <button
+              onclick="redeemManual()"
+              class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition"
+            >
+              Canjear en Cuentas Activas
+            </button>
+          </div>
+        </div>
+
+        <!-- CONSOLA EN VIVO ANTI-BAN -->
+        <div class="glass-card rounded-2xl p-6 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-white">🛡️ Monitor de Actividad y Telemetría Anti-Ban</h2>
+            <span class="text-xs text-slate-400">Actualización en tiempo real</span>
+          </div>
+          <pre id="liveLogsBox" class="h-48 overflow-y-auto p-4 rounded-xl bg-black/70 border border-slate-800 text-xs font-mono text-emerald-300 space-y-1">Sistema inicializado y listo.</pre>
+        </div>
+
+      </div>
+
+      <!-- COLUMNA DERECHA (1/3): CUENTAS + AUTO-SCHEDULER -->
+      <div class="space-y-6">
+
+        <!-- GESTIÓN DE CUENTAS (1 AHORA, N EN EL FUTURO) -->
+        <div class="glass-card rounded-2xl p-6 space-y-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">👤 Cuentas de Jugador (PID)</h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Actualmente tienes tu cuenta principal activa. La arquitectura ya soporta agregar más cuentas cuando lo necesites.
+            </p>
+          </div>
+
+          <div id="accountsList" class="space-y-2.5"></div>
+
+          <hr class="border-slate-800" />
+
+          <form onsubmit="saveAccount(event)" class="space-y-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Agregar / Actualizar Cuenta</h3>
+            <div>
+              <label class="text-xs text-slate-400">Alias / Nombre</label>
+              <input id="accAlias" type="text" placeholder="Ej: Cuenta Principal" required
+                class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400">ID de Miembro (PID de Netmarble)</label>
+              <input id="accPid" type="text" placeholder="Ej: 4406E06539DD4EB1B8764B08A675A43F" required
+                class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white uppercase focus:outline-none focus:border-violet-500" />
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-violet-600 text-white text-sm font-semibold border border-slate-700 transition">
+              💾 Guardar Cuenta
+            </button>
+          </form>
+        </div>
+
+        <!-- PROGRAMADOR AUTOMÁTICO -->
+        <div class="glass-card rounded-2xl p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-lg font-bold text-white">⏱️ Auto-Scheduler</h2>
+              <p class="text-xs text-slate-400">Revisión periódica con Jitter ($\pm$25 min)</p>
+            </div>
+            <label class="inline-flex items-center cursor-pointer">
+              <input id="schedulerToggle" type="checkbox" onchange="toggleScheduler()" class="sr-only peer">
+              <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all relative peer-checked:bg-emerald-500"></div>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <label class="text-xs text-slate-300">Intervalo (horas):</label>
+            <input id="schedulerHours" type="number" min="2" max="24" value="6"
+              class="w-20 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+            <button onclick="toggleScheduler()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">
+              Aplicar
+            </button>
+          </div>
+          <p id="schedulerNextRun" class="text-xs text-slate-400">Programador automático desactivado.</p>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- HISTORIAL DE CÓDIGOS PROCESADOS -->
+    <section class="glass-card rounded-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white">📜 Historial de Códigos y Deduplicación Local (SQLite)</h2>
+          <p class="text-xs text-slate-400">Ningún código registrado aquí con estado definitivo volverá a generar peticiones repetidas hacia Netmarble para esa cuenta.</p>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="border-b border-slate-800 text-xs uppercase text-slate-400">
+              <th class="py-3 px-4">Código</th>
+              <th class="py-3 px-4">Estado</th>
+              <th class="py-3 px-4">Recompensa / Detalle</th>
+              <th class="py-3 px-4">Cuenta (PID)</th>
+              <th class="py-3 px-4">Origen</th>
+              <th class="py-3 px-4">Fecha</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody" class="divide-y divide-slate-800/60">
+            <tr>
+              <td colspan="6" class="py-6 text-center text-slate-500">Sin registros todavía</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    function statusBadge(status) {
+      const styles = {
+        SUCCESS: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+        ALREADY_USED: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        EXPIRED: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        INVALID: 'bg-red-500/20 text-red-300 border-red-500/40',
+        INVALID_PID: 'bg-red-600/30 text-red-200 border-red-500',
+        RATE_LIMITED: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
+      };
+      const cls = styles[status] || 'bg-slate-700 text-slate-300 border-slate-600';
+      return `<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full border ${cls}">${status}</span>`;
+    }
+
+    function renderVideoCard(video) {
+      if (!video) return;
+      const titleEl = document.getElementById('videoTitle');
+      titleEl.textContent = video.title || 'Video sin título';
+      titleEl.href = video.video_url || 'https://www.youtube.com/@NomidorLeveling/videos';
+
+      document.getElementById('videoMeta').textContent =
+        `ID: ${video.video_id} • Publicado: ${video.published_at || 'Reciente'} • Canal: ${video.channel_name}`;
+
+      const codesContainer = document.getElementById('videoCodesList');
+      const codes = video.extracted_codes || [];
+      if (codes.length === 0) {
+        codesContainer.innerHTML = `<span class="text-xs text-amber-400">No se detectaron códigos en la descripción de este video.</span>`;
+      } else {
+        codesContainer.innerHTML = codes.map(code =>
+          `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${code}</span>`
+        ).join('');
+      }
+    }
+
+    async function fetchDashboard() {
+      try {
+        const res = await fetch('/api/dashboard');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        // Estado del motor
+        const dot = document.getElementById('statusDot');
+        const txt = document.getElementById('statusText');
+        txt.textContent = data.status_message || 'Listo';
+        if (data.is_running) {
+          dot.className = 'w-3 h-3 rounded-full bg-sky-400 animate-ping';
+        } else {
+          dot.className = 'w-3 h-3 rounded-full bg-emerald-400';
+        }
+
+        // Circuit breaker
+        const cbAlert = document.getElementById('circuitBreakerAlert');
+        if (data.circuit_breaker_active) {
+          cbAlert.classList.remove('hidden');
+        } else {
+          cbAlert.classList.add('hidden');
+        }
+
+        // Estadísticas
+        document.getElementById('statSuccess').textContent = data.stats.success_count;
+        document.getElementById('statUsed').textContent =
+          data.stats.already_used_count + data.stats.expired_or_invalid_count;
+        document.getElementById('statAccounts').textContent =
+          `${data.stats.active_accounts} / ${data.stats.total_accounts}`;
+
+        // Último video
+        if (data.last_video) {
+          renderVideoCard(data.last_video);
+        }
+
+        // Logs en vivo
+        if (data.live_logs && data.live_logs.length > 0) {
+          const logsBox = document.getElementById('liveLogsBox');
+          logsBox.textContent = data.live_logs.join('\n');
+          logsBox.scrollTop = logsBox.scrollHeight;
+        }
+
+        // Scheduler
+        document.getElementById('schedulerToggle').checked = data.scheduler.enabled;
+        document.getElementById('schedulerNextRun').textContent = data.scheduler.enabled
+          ? `Próxima revisión automática: ${data.scheduler.next_run_at} (con variación Anti-Ban)`
+          : 'Programador automático desactivado.';
+
+        // Cuentas
+        const accContainer = document.getElementById('accountsList');
+        accContainer.innerHTML = data.accounts.map(acc => `
+          <div class="p-3 rounded-xl bg-slate-900/80 border ${acc.is_active ? 'border-emerald-500/40' : 'border-slate-800'} flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-sm text-white truncate">${acc.alias}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full ${acc.is_active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+                  ${acc.is_active ? 'Activa' : 'Pausada'}
+                </span>
+              </div>
+              <p class="text-xs font-mono text-slate-400 truncate mt-0.5">${acc.pid}</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="toggleAccountStatus('${acc.pid}', ${!acc.is_active})"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700">
+                ${acc.is_active ? 'Pausar' : 'Activar'}
+              </button>
+              ${data.accounts.length > 1 ? `
+              <button onclick="deleteAccount('${acc.pid}')"
+                class="px-2 py-1 rounded-lg bg-red-950/60 hover:bg-red-900 text-xs text-red-300 border border-red-800/50">
+                ✕
+              </button>` : ''}
+            </div>
+          </div>
+        `).join('');
+
+        // Historial
+        const tbody = document.getElementById('historyTableBody');
+        if (!data.history || data.history.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">Sin códigos procesados todavía. Pulsa "Buscar y Reclamar Códigos Nuevos".</td></tr>`;
+        } else {
+          tbody.innerHTML = data.history.map(item => `
+            <tr class="hover:bg-slate-900/40">
+              <td class="py-3 px-4 font-mono font-bold text-violet-300">${item.coupon_code}</td>
+              <td class="py-3 px-4">${statusBadge(item.status)}</td>
+              <td class="py-3 px-4 text-slate-300">
+                ${item.reward_name ? `<span class="font-semibold text-sky-300">${item.reward_name}</span> — ` : ''}
+                <span class="text-xs text-slate-400">${item.message || ''}</span>
+              </td>
+              <td class="py-3 px-4 font-mono text-xs text-slate-400">${item.account_pid.slice(0, 8)}...${item.account_pid.slice(-4)}</td>
+              <td class="py-3 px-4 text-xs text-slate-400">${item.source_video_id}</td>
+              <td class="py-3 px-4 text-xs text-slate-400">${item.claimed_at.replace('T', ' ').slice(0, 19)}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function previewYoutube() {
+      const btn = document.getElementById('btnPreviewYoutube');
+      btn.disabled = true;
+      btn.textContent = '⏳ Consultando...';
+      try {
+        const res = await fetch('/api/youtube/preview');
+        if (res.ok) {
+          const video = await res.json();
+          renderVideoCard(video);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔍 Ver Último Video';
+      }
+    }
+
+    async function triggerSync(forceRecheck) {
+      await fetch('/api/claims/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force_recheck_video: forceRecheck })
+      });
+      fetchDashboard();
+    }
+
+    async function redeemManual() {
+      const input = document.getElementById('manualCodesInput');
+      const raw = input.value.trim();
+      if (!raw) return;
+      const codes = raw.split(/[\s,;]+/).filter(Boolean);
+      await fetch('/api/claims/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codes })
+      });
+      input.value = '';
+      fetchDashboard();
+    }
+
+    async function saveAccount(e) {
+      e.preventDefault();
+      const alias = document.getElementById('accAlias').value.trim();
+      const pid = document.getElementById('accPid').value.trim();
+      if (!pid) return;
+      const res = await fetch('/api/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pid, alias, lang_cd: 'ES_ES', is_active: true })
+      });
+      if (res.ok) {
+        document.getElementById('accAlias').value = '';
+        document.getElementById('accPid').value = '';
+        fetchDashboard();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al guardar cuenta');
+      }
+    }
+
+    async function toggleAccountStatus(pid, isActive) {
+      await fetch(`/api/accounts/${pid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive })
+      });
+      fetchDashboard();
+    }
+
+    async function deleteAccount(pid) {
+      if (!confirm(`¿Eliminar la cuenta ${pid}?`)) return;
+      await fetch(`/api/accounts/${pid}`, { method: 'DELETE' });
+      fetchDashboard();
+    }
+
+    async function toggleScheduler() {
+      const enabled = document.getElementById('schedulerToggle').checked;
+      const hours = parseFloat(document.getElementById('schedulerHours').value || '6');
+      await fetch('/api/scheduler', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled, interval_hours: hours })
+      });
+      fetchDashboard();
+    }
+
+    fetchDashboard();
+    setInterval(fetchDashboard, 2500);
+  </script>
+</body>
+</html>
