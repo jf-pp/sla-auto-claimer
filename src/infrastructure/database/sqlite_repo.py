@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 from typing import List, Optional
+from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import (
     AccountSummary,
     ClaimRecord,
@@ -87,6 +88,27 @@ class SQLiteRepository(IStorageRepository):
                 """,
                 (ClaimStatus.INVALID.value, ClaimStatus.ALREADY_USED.value),
             )
+
+            # Limpiar del historial las palabras del primer extractor que no eran códigos reales
+            # (incluyendo 'THANNIV' que había perdido el prefijo '25' de '25THANNIV')
+            false_tokens = (
+                "THANNIV", "RULETA", "DIARIA", "SEMANAL", "COMPLETA",
+                "NOVIEMBRE", "KAMISH", "THALIA", "GREMIO", "OSCURIDAD",
+            )
+            placeholders = ",".join("?" for _ in false_tokens)
+            conn.execute(
+                f"DELETE FROM claim_history WHERE coupon_code IN ({placeholders})",
+                false_tokens,
+            )
+
+            # Re-extraer con el CodeExtractor corregido los códigos de los videos en caché
+            videos = conn.execute("SELECT video_id, description FROM processed_videos").fetchall()
+            for v in videos:
+                fresh_codes = CodeExtractor.extract_codes(v["description"] or "")
+                conn.execute(
+                    "UPDATE processed_videos SET extracted_codes_json = ? WHERE video_id = ?",
+                    (json.dumps(fresh_codes), v["video_id"]),
+                )
 
     @staticmethod
     def _row_to_account(row: sqlite3.Row) -> PlayerAccount:
@@ -286,14 +308,16 @@ class SQLiteRepository(IStorageRepository):
             ).fetchone()
             if not row:
                 return None
+            description = row["description"] or ""
+            fresh_codes = CodeExtractor.extract_codes(description) if description else json.loads(row["extracted_codes_json"])
             return VideoMetadata(
                 video_id=row["video_id"],
                 title=row["title"],
                 published_at=row["published_at"],
-                description=row["description"],
+                description=description,
                 video_url=row["video_url"],
                 channel_name=row["channel_name"],
-                extracted_codes=json.loads(row["extracted_codes_json"]),
+                extracted_codes=fresh_codes,
             )
 
     # --- Gestión de Historial y Deduplicación Anti-Ban Netmarble ---
