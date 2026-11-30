@@ -1,0 +1,192 @@
+import os
+import tempfile
+import unittest
+from typing import Callable, Optional
+from src.application.account_service import AccountService
+from src.application.claim_service import AutoClaimService
+from src.domain.code_extractor import CodeExtractor
+from src.domain.entities import ClaimStatus, PlayerAccount, RedeemResult, VideoMetadata
+from src.domain.ports import ICouponRedeemer, IVideoProvider
+from src.infrastructure.database.sqlite_repo import SQLiteRepository
+
+
+class FakeVideoProvider(IVideoProvider):
+    def __init__(self, video: VideoMetadata) -> None:
+        self.video = video
+
+    def get_latest_video(self) -> Optional[VideoMetadata]:
+        return self.video
+
+
+class FakeCouponRedeemer(ICouponRedeemer):
+    def __init__(self, status_by_code: dict) -> None:
+        self.status_by_code = status_by_code
+        self.calls = []
+        self.session_resets = 0
+
+    def reset_session(self) -> None:
+        self.session_resets += 1
+
+    def redeem_code(
+        self,
+        account: PlayerAccount,
+        coupon_code: str,
+        on_progress: Optional[Callable[[str], None]] = None,
+    ) -> RedeemResult:
+        self.calls.append((account.pid, coupon_code))
+        status = self.status_by_code.get(coupon_code, ClaimStatus.SUCCESS)
+        return RedeemResult(
+            coupon_code=coupon_code,
+            account_pid=account.pid,
+            status=status,
+            reward_name="1000 Piedras de Esencia" if status == ClaimStatus.SUCCESS else "",
+            message=f"Simulación {status.value}",
+            should_trip_circuit_breaker=(status == ClaimStatus.RATE_LIMITED),
+            is_globally_dead_code=(status in (ClaimStatus.EXPIRED, ClaimStatus.INVALID)),
+        )
+
+
+class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
+    def test_code_extractor_nomidor_description(self):
+        sample_desc = """
+        ¡Nuevo video de Solo Leveling Arise con las mejores guías!
+        Canjea tus códigos aquí: https://coupon.netmarble.com/sololv
+
+        CÓDIGOS ACTIVOS DEL JUEGO:
+        - HUNT3RGU1DE (10 Tickets)
+        - SLARISE2026 - 1000 Piedras de esencia
+        • NOMIDOR777 : Oro gratis
+
+        Sígueme en redes sociales:
+        https://discord.gg/ABCDEFG123
+        https://youtube.com/watch?v=XYZ987654
+        #SOLOLEVELING #ARISE #NETMARBLE
+        """
+        codes = CodeExtractor.extract_codes(sample_desc)
+        self.assertEqual(codes, ["HUNT3RGU1DE", "SLARISE2026", "NOMIDOR777"])
+        # Verificar que stopwords como SOLOLEVELING, YOUTUBE, DISCORD fueron bloqueadas
+        self.assertNotIn("SOLOLEVELING", codes)
+        self.assertNotIn("NETMARBLE", codes)
+
+    def test_deduplication_and_multi_account_protection(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_sla.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # Agregar una segunda cuenta para probar soporte multi-cuenta y descarte global de expirados
+            acc_service.upsert_account(
+                pid="9999AAAA8888BBBB7777CCCC6666DDDD",
+                alias="Cuenta Secundaria",
+                is_active=True,
+            )
+
+            video = VideoMetadata(
+                video_id="VID_001",
+                title="NUEVOS CODIGOS SOLO LEVELING ARISE",
+                published_at="2026-11-29",
+                description="Códigos activos:\n- HUNT3RGU1DE\n- EXPIREDCODE99",
+                video_url="https://www.youtube.com/watch?v=VID_001",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "HUNT3RGU1DE": ClaimStatus.SUCCESS,
+                    "EXPIREDCODE99": ClaimStatus.EXPIRED,
+                }
+            )
+
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            # 1ra ejecución:
+            # - Cuenta 1 prueba HUNT3RGU1DE (SUCCESS) y EXPIREDCODE99 (EXPIRED).
+            # - Cuenta 2 prueba HUNT3RGU1DE (SUCCESS), pero NO debe probar EXPIREDCODE99
+            #   porque ya dio EXPIRED en la Cuenta 1 (Protección Anti-Ban de código muerto global).
+            report1 = claim_service.sync_and_claim_from_youtube()
+            self.assertEqual(len(report1.claims_executed), 3)
+            self.assertEqual(
+                fake_nm.calls,
+                [
+                    ("4406E06539DD4EB1B8764B08A675A43F", "HUNT3RGU1DE"),
+                    ("4406E06539DD4EB1B8764B08A675A43F", "EXPIREDCODE99"),
+                    ("9999AAAA8888BBBB7777CCCC6666DDDD", "HUNT3RGU1DE"),
+                ],
+            )
+            # Debe haber reseteado la sesión al pasar de Cuenta 1 a Cuenta 2
+            self.assertEqual(fake_nm.session_resets, 1)
+
+            # 2da ejecución sobre el mismo video: 0 llamadas a Netmarble (100% bloqueado por caché local)
+            fake_nm.calls.clear()
+            report2 = claim_service.sync_and_claim_from_youtube()
+            self.assertTrue(report2.video_was_cached)
+            self.assertEqual(len(fake_nm.calls), 0)
+
+    def test_circuit_breaker_aborts_immediately(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_cb.db")
+            repo = SQLiteRepository(db_path=db_path)
+            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            video = VideoMetadata(
+                video_id="VID_002",
+                title="CODIGOS",
+                published_at="2026-11-29",
+                description="Códigos:\n- CODE111\n- CODE222\n- CODE333",
+                video_url="https://www.youtube.com/watch?v=VID_002",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "CODE111": ClaimStatus.RATE_LIMITED,
+                    "CODE222": ClaimStatus.SUCCESS,
+                }
+            )
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            report = claim_service.sync_and_claim_from_youtube()
+            self.assertTrue(report.circuit_breaker_tripped)
+            # Solo intentó CODE111 y abortó CODE222 y CODE333 inmediatamente
+            self.assertEqual(len(fake_nm.calls), 1)
+
+    def test_netmarble_payload_evaluation_success_with_error_code_200(self):
+        from src.infrastructure.netmarble.netmarble_client import NetmarbleClient
+
+        # Payload real devuelto por Netmarble cuando un código como NOVUDCOUP o DALUGOPLAYNOW es válido
+        payload = {
+            "httpStatus": 200,
+            "errorCode": 200,
+            "errorMessage": "SUCCESS",
+            "resultData": {"rewardTitle": "Custom Draw Ticket x10"},
+        }
+        res = NetmarbleClient._evaluate_netmarble_payload(
+            payload, 200, "NOVUDCOUP", "4406E06539DD4EB1B8764B08A675A43F"
+        )
+        self.assertEqual(res.status, ClaimStatus.SUCCESS)
+        self.assertEqual(res.reward_name, "Custom Draw Ticket x10")
+
+        # Payload real en coreano cuando el código ya fue usado (HUNT3RGU1DE)
+        used_payload = {
+            "httpStatus": 400,
+            "errorCode": 24004,
+            "errorMessage": "해당 쿠폰의 교환 횟수를 초과하였습니다.",
+        }
+        res_used = NetmarbleClient._evaluate_netmarble_payload(
+            used_payload, 400, "HUNT3RGU1DE", "4406E06539DD4EB1B8764B08A675A43F"
+        )
+        self.assertEqual(res_used.status, ClaimStatus.ALREADY_USED)
+
+
+if __name__ == "__main__":
+    unittest.main()
