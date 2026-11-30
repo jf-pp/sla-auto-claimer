@@ -316,6 +316,17 @@ class AutoClaimService:
                     on_log,
                 )
 
+                # Si la cuenta tiene un PID inválido en Netmarble, la pausamos automáticamente (Anti-Ban)
+                if result.status == ClaimStatus.INVALID_PID:
+                    self.repo.toggle_account(account.pid, False)
+                    self._emit_log(
+                        f"⚠️ [{account.alias}] Cuenta pausada automáticamente por seguridad Anti-Ban "
+                        "debido a PID inválido. Corrígelo en el Gestor de Cuentas antes de reactivarla.",
+                        report,
+                        on_log,
+                    )
+                    break
+
                 if result.should_trip_circuit_breaker:
                     self.circuit_breaker_active = True
                     report.circuit_breaker_tripped = True
@@ -327,10 +338,11 @@ class AutoClaimService:
                     )
                     return
 
-    def get_dashboard_summary(self) -> Dict:
+    def get_dashboard_summary(self, account_pid: Optional[str] = None) -> Dict:
         """Devuelve un resumen estructurado para cualquier capa de presentación (Web UI, API o CLI)."""
         accounts = self.repo.get_accounts(only_active=False)
-        history = self.repo.get_claim_history(limit=100)
+        account_summaries = self.repo.get_account_summaries()
+        history = self.repo.get_claim_history(account_pid=account_pid, limit=100)
         last_video = self.repo.get_last_processed_video()
 
         stats = {
@@ -351,6 +363,7 @@ class AutoClaimService:
             "stats": stats,
             "last_video": last_video,
             "accounts": accounts,
+            "account_summaries": account_summaries,
             "history": history,
             "live_logs": self.live_logs[-40:],
         }
