@@ -2,14 +2,21 @@ import json
 import os
 import sqlite3
 from typing import List, Optional
-from src.domain.entities import ClaimRecord, ClaimStatus, PlayerAccount, VideoMetadata
+from src.domain.entities import (
+    AccountSummary,
+    ClaimRecord,
+    ClaimStatus,
+    PlayerAccount,
+    VideoMetadata,
+)
 from src.domain.ports import IStorageRepository
 
 
 class SQLiteRepository(IStorageRepository):
     """Implementación en SQLite del repositorio de persistencia.
-    Soporta múltiples cuentas (1 activa ahora, N en el futuro), caché de videos de YouTube
-    y deduplicación estricta por (account_pid, coupon_code) + descarte global de códigos expirados.
+    Soporta múltiples cuentas (1 activa ahora, N en el futuro), estadísticas agregadas por cuenta,
+    caché de videos de YouTube y deduplicación estricta por (account_pid, coupon_code)
+    + descarte global de códigos expirados.
     """
 
     def __init__(self, db_path: str = "data/sla_claimer.db") -> None:
@@ -33,6 +40,7 @@ class SQLiteRepository(IStorageRepository):
                     lang_cd TEXT NOT NULL DEFAULT 'ES_ES',
                     game_code TEXT NOT NULL DEFAULT 'sololv',
                     is_active INTEGER NOT NULL DEFAULT 1,
+                    notes TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -63,6 +71,23 @@ class SQLiteRepository(IStorageRepository):
                 CREATE INDEX IF NOT EXISTS idx_claim_code_status ON claim_history(coupon_code, status);
                 """
             )
+            # Migración automática no destructiva para bases de datos creadas antes del campo 'notes'
+            cols = [row["name"] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()]
+            if "notes" not in cols:
+                conn.execute("ALTER TABLE accounts ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+    @staticmethod
+    def _row_to_account(row: sqlite3.Row) -> PlayerAccount:
+        return PlayerAccount(
+            id=row["id"],
+            pid=row["pid"],
+            alias=row["alias"],
+            lang_cd=row["lang_cd"],
+            game_code=row["game_code"],
+            is_active=bool(row["is_active"]),
+            notes=row["notes"] if "notes" in row.keys() and row["notes"] else "",
+            created_at=row["created_at"],
+        )
 
     # --- Gestión de Cuentas ---
     def get_accounts(self, only_active: bool = False) -> List[PlayerAccount]:
@@ -72,46 +97,65 @@ class SQLiteRepository(IStorageRepository):
         query += " ORDER BY id ASC"
         with self._get_conn() as conn:
             rows = conn.execute(query).fetchall()
-            return [
-                PlayerAccount(
-                    id=row["id"],
-                    pid=row["pid"],
-                    alias=row["alias"],
-                    lang_cd=row["lang_cd"],
-                    game_code=row["game_code"],
-                    is_active=bool(row["is_active"]),
-                    created_at=row["created_at"],
-                )
-                for row in rows
-            ]
+            return [self._row_to_account(row) for row in rows]
+
+    def get_account_by_id(self, account_id: int) -> Optional[PlayerAccount]:
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM accounts WHERE id = ?", (int(account_id),)).fetchone()
+            return self._row_to_account(row) if row else None
 
     def get_account_by_pid(self, pid: str) -> Optional[PlayerAccount]:
         with self._get_conn() as conn:
             row = conn.execute("SELECT * FROM accounts WHERE pid = ?", (pid.strip().upper(),)).fetchone()
-            if not row:
-                return None
-            return PlayerAccount(
-                id=row["id"],
-                pid=row["pid"],
-                alias=row["alias"],
-                lang_cd=row["lang_cd"],
-                game_code=row["game_code"],
-                is_active=bool(row["is_active"]),
-                created_at=row["created_at"],
-            )
+            return self._row_to_account(row) if row else None
+
+    def get_account_summaries(self) -> List[AccountSummary]:
+        """Devuelve todas las cuentas enriquecidas con sus estadísticas agregadas desde claim_history."""
+        query = """
+            SELECT
+                a.*,
+                COALESCE(SUM(CASE WHEN h.status = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS success_count,
+                COALESCE(SUM(CASE WHEN h.status = 'ALREADY_USED' THEN 1 ELSE 0 END), 0) AS already_used_count,
+                COALESCE(SUM(CASE WHEN h.status IN ('ERROR', 'RATE_LIMITED', 'INVALID_PID') THEN 1 ELSE 0 END), 0) AS error_count,
+                COUNT(h.id) AS total_attempts,
+                MAX(CASE WHEN h.status = 'SUCCESS' THEN h.claimed_at ELSE NULL END) AS last_claimed_at,
+                COALESCE(MAX(CASE WHEN h.status = 'INVALID_PID' THEN 1 ELSE 0 END), 0) AS has_invalid_pid_alert
+            FROM accounts a
+            LEFT JOIN claim_history h ON a.pid = h.account_pid
+            GROUP BY a.id
+            ORDER BY a.id ASC
+        """
+        with self._get_conn() as conn:
+            rows = conn.execute(query).fetchall()
+            summaries: List[AccountSummary] = []
+            for row in rows:
+                acc = self._row_to_account(row)
+                summaries.append(
+                    AccountSummary(
+                        account=acc,
+                        success_count=int(row["success_count"] or 0),
+                        already_used_count=int(row["already_used_count"] or 0),
+                        error_count=int(row["error_count"] or 0),
+                        total_attempts=int(row["total_attempts"] or 0),
+                        last_claimed_at=row["last_claimed_at"],
+                        has_invalid_pid_alert=bool(row["has_invalid_pid_alert"]),
+                    )
+                )
+            return summaries
 
     def save_account(self, account: PlayerAccount) -> PlayerAccount:
         clean_pid = account.pid.strip().upper()
         with self._get_conn() as conn:
             conn.execute(
                 """
-                INSERT INTO accounts (pid, alias, lang_cd, game_code, is_active, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO accounts (pid, alias, lang_cd, game_code, is_active, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(pid) DO UPDATE SET
                     alias = excluded.alias,
                     lang_cd = excluded.lang_cd,
                     game_code = excluded.game_code,
-                    is_active = excluded.is_active
+                    is_active = excluded.is_active,
+                    notes = excluded.notes
                 """,
                 (
                     clean_pid,
@@ -119,10 +163,46 @@ class SQLiteRepository(IStorageRepository):
                     account.lang_cd.strip(),
                     account.game_code.strip(),
                     1 if account.is_active else 0,
+                    (account.notes or "").strip(),
                     account.created_at,
                 ),
             )
         return self.get_account_by_pid(clean_pid) or account
+
+    def update_account_by_id(self, account_id: int, account: PlayerAccount) -> Optional[PlayerAccount]:
+        """Actualiza los datos de una cuenta existente por su ID (incluyendo si cambió su PID,
+        migrando en cascada el historial de esa cuenta).
+        """
+        existing = self.get_account_by_id(account_id)
+        if not existing:
+            return None
+
+        new_pid = account.pid.strip().upper()
+        old_pid = existing.pid.strip().upper()
+
+        with self._get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE accounts
+                SET pid = ?, alias = ?, lang_cd = ?, game_code = ?, is_active = ?, notes = ?
+                WHERE id = ?
+                """,
+                (
+                    new_pid,
+                    account.alias.strip(),
+                    account.lang_cd.strip(),
+                    account.game_code.strip(),
+                    1 if account.is_active else 0,
+                    (account.notes or "").strip(),
+                    int(account_id),
+                ),
+            )
+            if new_pid != old_pid:
+                conn.execute(
+                    "UPDATE claim_history SET account_pid = ? WHERE account_pid = ?",
+                    (new_pid, old_pid),
+                )
+        return self.get_account_by_id(account_id)
 
     def toggle_account(self, pid: str, is_active: bool) -> bool:
         with self._get_conn() as conn:
@@ -132,10 +212,30 @@ class SQLiteRepository(IStorageRepository):
             )
             return cur.rowcount > 0
 
-    def delete_account(self, pid: str) -> bool:
+    def delete_account(self, pid: str, delete_history: bool = False) -> bool:
+        clean_pid = pid.strip().upper()
         with self._get_conn() as conn:
-            cur = conn.execute("DELETE FROM accounts WHERE pid = ?", (pid.strip().upper(),))
+            if delete_history:
+                conn.execute("DELETE FROM claim_history WHERE account_pid = ?", (clean_pid,))
+            cur = conn.execute("DELETE FROM accounts WHERE pid = ?", (clean_pid,))
             return cur.rowcount > 0
+
+    def clear_account_errors(self, pid: str) -> int:
+        clean_pid = pid.strip().upper()
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                """
+                DELETE FROM claim_history
+                WHERE account_pid = ? AND status IN (?, ?, ?)
+                """,
+                (
+                    clean_pid,
+                    ClaimStatus.ERROR.value,
+                    ClaimStatus.RATE_LIMITED.value,
+                    ClaimStatus.INVALID_PID.value,
+                ),
+            )
+            return cur.rowcount
 
     # --- Gestión de Videos Procesados (Caché Anti-Ban YouTube) ---
     def is_video_processed(self, video_id: str) -> bool:
@@ -197,8 +297,6 @@ class SQLiteRepository(IStorageRepository):
             ).fetchone()
             if not row:
                 return False
-            # Si fue un error temporal de red o rate limit, permitimos reintentar luego;
-            # si fue SUCCESS, ALREADY_USED, EXPIRED o INVALID, NUNCA se vuelve a enviar.
             return row["status"] in (
                 ClaimStatus.SUCCESS.value,
                 ClaimStatus.ALREADY_USED.value,
