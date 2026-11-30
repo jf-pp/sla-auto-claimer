@@ -1,0 +1,356 @@
+from dataclasses import dataclass, field
+from datetime import datetime
+import random
+import threading
+import time
+from typing import Callable, Dict, List, Optional, Tuple
+from src.domain.code_extractor import CodeExtractor
+from src.domain.entities import ClaimRecord, ClaimStatus, PlayerAccount, VideoMetadata
+from src.domain.ports import ICouponRedeemer, IStorageRepository, IVideoProvider
+
+
+@dataclass
+class RunReport:
+    """Resumen devuelto tras ejecutar una sincronización o canje manual."""
+    started_at: str
+    finished_at: str = ""
+    video: Optional[VideoMetadata] = None
+    video_was_cached: bool = False
+    extracted_codes: List[str] = field(default_factory=list)
+    claims_executed: List[ClaimRecord] = field(default_factory=list)
+    skipped_count: int = 0
+    circuit_breaker_tripped: bool = False
+    logs: List[str] = field(default_factory=list)
+
+
+class AutoClaimService:
+    """Caso de Uso Principal (Capa de Aplicación).
+    Orquesta la consulta al canal @NomidorLeveling, el extracción de códigos con filtro anti-basura,
+    la deduplicación local en SQLite y el canje en Netmarble con Triple Jitter y Circuit Breaker.
+
+    Totalmente desacoplado de la interfaz (puede ser consumido por CLI, API REST o Web UI).
+    """
+
+    def __init__(
+        self,
+        repo: IStorageRepository,
+        video_provider: IVideoProvider,
+        coupon_redeemer: ICouponRedeemer,
+        code_delay_range: Tuple[float, float] = (9.0, 17.5),
+        account_delay_range: Tuple[float, float] = (25.0, 45.0),
+    ) -> None:
+        self.repo = repo
+        self.video_provider = video_provider
+        self.coupon_redeemer = coupon_redeemer
+        self.code_delay_range = code_delay_range
+        self.account_delay_range = account_delay_range
+
+        self._lock = threading.Lock()
+        self.is_running: bool = False
+        self.current_status_message: str = "Listo (En espera)"
+        self.live_logs: List[str] = []
+        self.circuit_breaker_active: bool = False
+        self.last_run_report: Optional[RunReport] = None
+
+    def _emit_log(
+        self,
+        msg: str,
+        report: Optional[RunReport] = None,
+        callback: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        formatted = f"[{timestamp}] {msg}"
+        self.current_status_message = msg
+        self.live_logs.append(formatted)
+        if len(self.live_logs) > 150:
+            self.live_logs = self.live_logs[-150:]
+        if report is not None:
+            report.logs.append(formatted)
+        if callback:
+            callback(formatted)
+
+    def preview_latest_video(self) -> Optional[VideoMetadata]:
+        """Obtiene el último video de @NomidorLeveling y extrae sus códigos sin enviar nada a Netmarble."""
+        video = self.video_provider.get_latest_video()
+        if not video:
+            return self.repo.get_last_processed_video()
+        video.extracted_codes = CodeExtractor.extract_codes(video.description)
+        return video
+
+    def sync_and_claim_from_youtube(
+        self,
+        force_recheck_video: bool = False,
+        on_log: Optional[Callable[[str], None]] = None,
+    ) -> RunReport:
+        """Flujo completo:
+        1. Consulta el último video de @NomidorLeveling (RSS XML / yt-dlp).
+        2. Verifica caché de video_id (si ya se procesó para todas las cuentas activas y no se fuerza, termina).
+        3. Extrae códigos válidos con CodeExtractor.
+        4. Ejecuta el canje protegido para todas las cuentas activas.
+        """
+        if not self._lock.acquire(blocking=False):
+            report = RunReport(started_at=datetime.now().isoformat())
+            self._emit_log("Ya hay un proceso de canje en ejecución.", report, on_log)
+            report.finished_at = datetime.now().isoformat()
+            return report
+
+        self.is_running = True
+        report = RunReport(started_at=datetime.now().isoformat())
+        try:
+            self._emit_log("Consultando último video de @NomidorLeveling (Modo Anti-Ban RSS/Metadata)...", report, on_log)
+            video = self.video_provider.get_latest_video()
+            if not video:
+                self._emit_log("No se pudo obtener el último video de YouTube. Revisa tu conexión.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            video.extracted_codes = CodeExtractor.extract_codes(video.description)
+            report.video = video
+            report.extracted_codes = video.extracted_codes
+
+            self._emit_log(
+                f"Último video detectado: '{video.title}' (ID: {video.video_id}) -> "
+                f"{len(video.extracted_codes)} código(s) encontrado(s): {', '.join(video.extracted_codes) or 'Ninguno'}",
+                report,
+                on_log,
+            )
+
+            accounts = self.repo.get_accounts(only_active=True)
+            if not accounts:
+                self._emit_log("No hay cuentas activas configuradas para reclamar.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            # Verificar si el video ya fue procesado y si todas las cuentas activas ya probaron todos sus códigos
+            if not force_recheck_video and self.repo.is_video_processed(video.video_id):
+                all_accounts_up_to_date = all(
+                    self.repo.has_account_tried_code(acc.pid, code) or self.repo.is_code_globally_dead(code)
+                    for acc in accounts
+                    for code in video.extracted_codes
+                )
+                if all_accounts_up_to_date:
+                    report.video_was_cached = True
+                    report.skipped_count = len(video.extracted_codes) * len(accounts)
+                    self._emit_log(
+                        f"El video '{video.video_id}' ya fue procesado anteriormente y no tiene códigos pendientes. "
+                        "0 peticiones enviadas a Netmarble (Protección Anti-Ban).",
+                        report,
+                        on_log,
+                    )
+                    report.finished_at = datetime.now().isoformat()
+                    self.last_run_report = report
+                    return report
+
+            # Guardar el video como visto en SQLite
+            self.repo.save_processed_video(video)
+
+            if not video.extracted_codes:
+                self._emit_log("El último video no contiene códigos de canje en la descripción.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            self._process_codes_for_accounts(
+                codes=video.extracted_codes,
+                accounts=accounts,
+                source_video_id=video.video_id,
+                report=report,
+                on_log=on_log,
+            )
+
+            report.finished_at = datetime.now().isoformat()
+            self.last_run_report = report
+            self._emit_log("Proceso finalizado.", report, on_log)
+            return report
+        finally:
+            self.is_running = False
+            self._lock.release()
+
+    def redeem_manual_codes(
+        self,
+        raw_codes: List[str],
+        on_log: Optional[Callable[[str], None]] = None,
+    ) -> RunReport:
+        """Permite reclamar uno o varios códigos ingresados manualmente desde la UI o CLI
+        en todas las cuentas activas, aplicando exactamente las mismas protecciones Anti-Ban.
+        """
+        if not self._lock.acquire(blocking=False):
+            report = RunReport(started_at=datetime.now().isoformat())
+            self._emit_log("Ya hay un proceso de canje en ejecución.", report, on_log)
+            report.finished_at = datetime.now().isoformat()
+            return report
+
+        self.is_running = True
+        report = RunReport(started_at=datetime.now().isoformat())
+        try:
+            valid_codes: List[str] = []
+            for raw in raw_codes:
+                clean = raw.strip().upper()
+                if CodeExtractor.is_valid_coupon_format(clean, strict=False):
+                    if clean not in valid_codes:
+                        valid_codes.append(clean)
+                else:
+                    self._emit_log(
+                        f"Código '{clean}' descartado por filtro de seguridad (formato inválido o palabra reservada).",
+                        report,
+                        on_log,
+                    )
+
+            report.extracted_codes = valid_codes
+            if not valid_codes:
+                self._emit_log("No hay códigos manuales con formato válido para procesar.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            accounts = self.repo.get_accounts(only_active=True)
+            if not accounts:
+                self._emit_log("No hay cuentas activas configuradas.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            self._process_codes_for_accounts(
+                codes=valid_codes,
+                accounts=accounts,
+                source_video_id="MANUAL",
+                report=report,
+                on_log=on_log,
+            )
+            report.finished_at = datetime.now().isoformat()
+            self.last_run_report = report
+            self._emit_log("Canje manual finalizado.", report, on_log)
+            return report
+        finally:
+            self.is_running = False
+            self._lock.release()
+
+    def _process_codes_for_accounts(
+        self,
+        codes: List[str],
+        accounts: List[PlayerAccount],
+        source_video_id: str,
+        report: RunReport,
+        on_log: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        """Núcleo Anti-Baneo:
+        - Filtra códigos ya probados por ese PID o códigos globalmente muertos (EXPIRED / INVALID).
+        - Reinicia cookies al cambiar de cuenta.
+        - Aplica Jitter humano entre códigos (9.0 - 17.5s) y entre cuentas (25.0 - 45.0s).
+        - Aborta inmediatamente si salta el Circuit Breaker.
+        """
+        self.circuit_breaker_active = False
+
+        for acc_idx, account in enumerate(accounts):
+            # Filtrar qué códigos realmente necesitan enviarse para esta cuenta
+            pending_codes: List[str] = []
+            for code in codes:
+                if self.repo.has_account_tried_code(account.pid, code):
+                    report.skipped_count += 1
+                    self._emit_log(
+                        f"[{account.alias}] Código {code} omitido (ya registrado en base de datos local).",
+                        report,
+                        on_log,
+                    )
+                    continue
+                if self.repo.is_code_globally_dead(code):
+                    report.skipped_count += 1
+                    self._emit_log(
+                        f"[{account.alias}] Código {code} omitido (marcado globalmente como Expirado/Inválido).",
+                        report,
+                        on_log,
+                    )
+                    continue
+                pending_codes.append(code)
+
+            if not pending_codes:
+                self._emit_log(f"[{account.alias}] Todos los códigos están al día. 0 peticiones enviadas.", report, on_log)
+                continue
+
+            # Si cambiamos a una segunda/tercera cuenta y efectivamente va a hacer peticiones:
+            if acc_idx > 0 and len(report.claims_executed) > 0:
+                if self.account_delay_range[1] > 0:
+                    acc_wait = random.uniform(self.account_delay_range[0], self.account_delay_range[1])
+                    self._emit_log(
+                        f"Pausa Anti-Ban de cambio de cuenta ({acc_wait:.1f}s) y limpieza de cookies de sesión...",
+                        report,
+                        on_log,
+                    )
+                    time.sleep(acc_wait)
+                self.coupon_redeemer.reset_session()
+
+            for code_idx, code in enumerate(pending_codes):
+                # Jitter entre códigos dentro de la misma cuenta
+                if code_idx > 0 and self.code_delay_range[1] > 0:
+                    code_wait = random.uniform(self.code_delay_range[0], self.code_delay_range[1])
+                    self._emit_log(
+                        f"Esperando {code_wait:.1f}s (Jitter Anti-Ban) antes del siguiente código...",
+                        report,
+                        on_log,
+                    )
+                    time.sleep(code_wait)
+
+                result = self.coupon_redeemer.redeem_code(
+                    account=account,
+                    coupon_code=code,
+                    on_progress=lambda m: self._emit_log(m, report, on_log),
+                )
+
+                record = ClaimRecord(
+                    account_pid=account.pid,
+                    coupon_code=code,
+                    status=result.status,
+                    reward_name=result.reward_name,
+                    message=result.message,
+                    source_video_id=source_video_id,
+                )
+                self.repo.save_claim_record(record)
+                report.claims_executed.append(record)
+
+                self._emit_log(
+                    f"[{account.alias}] Resultado {code}: {result.status.value} "
+                    f"{'(' + result.reward_name + ')' if result.reward_name else ''} - {result.message}",
+                    report,
+                    on_log,
+                )
+
+                if result.should_trip_circuit_breaker:
+                    self.circuit_breaker_active = True
+                    report.circuit_breaker_tripped = True
+                    self._emit_log(
+                        f"¡CIRCUIT BREAKER ACTIVADO! Motivo: {result.message}. "
+                        "Se aborta el resto de la cola inmediatamente para proteger tu cuenta e IP.",
+                        report,
+                        on_log,
+                    )
+                    return
+
+    def get_dashboard_summary(self) -> Dict:
+        """Devuelve un resumen estructurado para cualquier capa de presentación (Web UI, API o CLI)."""
+        accounts = self.repo.get_accounts(only_active=False)
+        history = self.repo.get_claim_history(limit=100)
+        last_video = self.repo.get_last_processed_video()
+
+        stats = {
+            "total_claims": len(history),
+            "success_count": sum(1 for h in history if h.status == ClaimStatus.SUCCESS),
+            "already_used_count": sum(1 for h in history if h.status == ClaimStatus.ALREADY_USED),
+            "expired_or_invalid_count": sum(
+                1 for h in history if h.status in (ClaimStatus.EXPIRED, ClaimStatus.INVALID)
+            ),
+            "active_accounts": sum(1 for a in accounts if a.is_active),
+            "total_accounts": len(accounts),
+        }
+
+        return {
+            "is_running": self.is_running,
+            "status_message": self.current_status_message,
+            "circuit_breaker_active": self.circuit_breaker_active,
+            "stats": stats,
+            "last_video": last_video,
+            "accounts": accounts,
+            "history": history,
+            "live_logs": self.live_logs[-40:],
+        }
