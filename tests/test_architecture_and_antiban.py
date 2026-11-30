@@ -68,6 +68,52 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         self.assertNotIn("SOLOLEVELING", codes)
         self.assertNotIn("NETMARBLE", codes)
 
+    def test_code_extractor_real_nomidor_25thanniv_description(self):
+        real_nomidor_desc = """
+        Solo Leveling Arise. El nuevo Jefe de Gremio es diferente a lo que hemos visto hasta ahora!
+        VOLVIO EL PARTNER PLUS CON CODIGOS GRATIS!: https://creator.netmarble.com/en/sololv/ranking/nomidor
+
+        NUEVA RULETA DIARIA/SEMANAL: https://slvshop.netmarble.com/en/item
+
+        (Valido hasta el 16 Diciembre)
+        NOVUDCOUP
+        DALUGOPLAYNOW
+        THALIACODEROSSI
+        BEYONDUPD4TE
+        25THANNIV
+        WITHYOUHUNTERS
+        ENDLESSAR1SE
+        BEYONDAR1SE
+        HUNT3RGU1DE
+
+        Quieres más contenido interesante? Mira estos videos!
+        GUIA COMPLETA UPDATE NOVIEMBRE: https://www.youtube.com/watch?v=HR7a4z8
+        GUIA ARMAS DE KAMISH: https://www.youtube.com/watch?v=M2cKvAk1UFM
+        GUIA THALIA DE ROSSI: https://www.youtube.com/watch?v=Pp1KGERDXp8
+        GUIA JEFE GREMIO FUEGO OSCURIDAD: https://www.youtube.com/watch?v=MtzHDxrdve8
+        """
+        codes = CodeExtractor.extract_codes(real_nomidor_desc)
+        self.assertEqual(
+            codes,
+            [
+                "NOVUDCOUP",
+                "DALUGOPLAYNOW",
+                "THALIACODEROSSI",
+                "BEYONDUPD4TE",
+                "25THANNIV",
+                "WITHYOUHUNTERS",
+                "ENDLESSAR1SE",
+                "BEYONDAR1SE",
+                "HUNT3RGU1DE",
+            ],
+        )
+        # Asegurar que 25THANNIV NO perdió el '25' y que ninguna palabra de los títulos fue extraída
+        self.assertIn("25THANNIV", codes)
+        self.assertNotIn("THANNIV", codes)
+        self.assertNotIn("RULETA", codes)
+        self.assertNotIn("KAMISH", codes)
+        self.assertNotIn("OSCURIDAD", codes)
+
     def test_deduplication_and_multi_account_protection(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_sla.db")
