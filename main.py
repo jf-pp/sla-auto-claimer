@@ -15,6 +15,7 @@ from src.presentation.cli import (
     run_cli_account_add,
     run_cli_account_remove,
     run_cli_account_toggle,
+    run_cli_list_videos,
     run_cli_manual,
     run_cli_status,
     run_cli_sync,
@@ -75,9 +76,22 @@ def main() -> None:
         help="Ejecuta la búsqueda en @NomidorLeveling y canje en modo consola (sin abrir servidor web).",
     )
     parser.add_argument(
+        "--list-videos",
+        nargs="?",
+        const=15,
+        type=int,
+        metavar="N",
+        help="Lista los últimos N videos del canal (máx. 15) mostrando cuáles tienen códigos.",
+    )
+    parser.add_argument(
+        "--video",
+        metavar="VIDEO_ID_OR_URL",
+        help="Selecciona un video específico por ID o URL de YouTube para analizar y reclamar sus códigos.",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
-        help="Fuerza re-verificar el último video aunque ya esté en caché.",
+        help="Fuerza re-verificar el video aunque ya esté en caché.",
     )
     parser.add_argument(
         "--redeem",
@@ -149,8 +163,12 @@ def main() -> None:
         run_cli_manual(claim_service, args.redeem)
         return
 
-    if args.cli:
-        run_cli_sync(claim_service, force=args.force)
+    if args.list_videos is not None:
+        run_cli_list_videos(claim_service, limit=args.list_videos)
+        return
+
+    if args.cli or args.video:
+        run_cli_sync(claim_service, force=args.force, video=args.video)
         return
 
     # Por defecto: Iniciar la Interfaz Gráfica Web + API REST
