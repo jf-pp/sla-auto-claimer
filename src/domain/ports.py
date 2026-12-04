@@ -10,11 +10,21 @@ from src.domain.entities import (
 
 
 class IVideoProvider(ABC):
-    """Puerto (Interfaz) para obtener el último video del canal de YouTube sin riesgo de baneo."""
+    """Puerto (Interfaz) para obtener videos del canal de YouTube sin riesgo de baneo."""
 
     @abstractmethod
     def get_latest_video(self) -> Optional[VideoMetadata]:
         """Obtiene los metadatos y la descripción completa del último video subido."""
+        pass
+
+    @abstractmethod
+    def get_recent_videos(self, limit: int = 15) -> List[VideoMetadata]:
+        """Obtiene la lista de los videos más recientes del canal (ej. últimos 15 vía RSS XML)."""
+        pass
+
+    @abstractmethod
+    def get_video_by_id_or_url(self, video_ref: str) -> Optional[VideoMetadata]:
+        """Obtiene los metadatos y descripción de un video específico a partir de su ID o URL de YouTube."""
         pass
 
 
