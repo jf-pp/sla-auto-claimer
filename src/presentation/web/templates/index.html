@@ -60,8 +60,8 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <button id="btnPreviewYoutube" onclick="previewYoutube()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
-          🔍 Ver Último Video
+        <button id="btnLoadVideosHeader" onclick="loadChannelVideos(true)" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
+          📋 Elegir Video del Canal
         </button>
         <button id="btnSyncClaim" onclick="triggerSync(false)" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
           ⚡ Buscar y Reclamar Códigos Nuevos
@@ -113,25 +113,45 @@
       <!-- COLUMNA IZQUIERDA (2/3) -->
       <div class="lg:col-span-2 space-y-6">
 
-        <!-- ÚLTIMO VIDEO DE @NOMIDORLEVELING -->
+        <!-- SELECTOR DE VIDEOS DE @NOMIDORLEVELING -->
         <div class="glass-card rounded-2xl p-6 space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              📺 Último Video de @NomidorLeveling
-            </h2>
-            <button onclick="triggerSync(true)" class="text-xs text-sky-400 hover:underline">
-              Re-analizar video actual
-            </button>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                📺 Videos de @NomidorLeveling
+              </h2>
+              <p class="text-xs text-slate-400">Elige qué video analizar si el más reciente trata de otro juego (1 sola consulta RSS Anti-Ban).</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnLoadVideos" onclick="loadChannelVideos(true)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700 font-medium transition">
+                📋 Cargar Últimos Videos
+              </button>
+              <button onclick="triggerSync(true)" class="px-3 py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700 transition">
+                ↻ Re-analizar actual
+              </button>
+            </div>
           </div>
 
+          <!-- VIDEO SELECCIONADO / PREVIEW -->
           <div id="videoCardContent" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div>
-                <a id="videoTitle" href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="font-semibold text-sky-300 hover:underline">
-                  Pulsa "Ver Último Video" o "Buscar y Reclamar" para consultar el canal
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span id="videoSelectionBadge" class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                    Último procesado
+                  </span>
+                  <button id="btnResetSelectedVideo" onclick="clearSelectedVideo()" class="hidden text-[11px] text-slate-400 hover:text-white underline">
+                    Volver a automático (último video)
+                  </button>
+                </div>
+                <a id="videoTitle" href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="font-semibold text-sky-300 hover:underline block">
+                  Pulsa "Cargar Últimos Videos" o "Buscar y Reclamar" para consultar el canal
                 </a>
                 <p id="videoMeta" class="text-xs text-slate-400 mt-0.5">Modo: Feed RSS XML + yt-dlp Metadata (0% Scraping HTML)</p>
               </div>
+              <button id="btnClaimSelectedVideo" onclick="triggerSync(false)" class="shrink-0 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-md shadow-violet-600/25 transition">
+                ⚡ Reclamar de este Video
+              </button>
             </div>
             <div>
               <span class="text-xs font-medium text-slate-400">Códigos detectados en la descripción:</span>
@@ -139,6 +159,37 @@
                 <span class="text-xs text-slate-500 italic">Sin códigos cargados aún</span>
               </div>
             </div>
+          </div>
+
+          <!-- LISTA SELECCIONABLE DE VIDEOS RECIENTES DEL CANAL -->
+          <div id="recentVideosSection" class="hidden space-y-2.5 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="recentVideosHeader" class="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                Últimos videos del canal (haz clic para seleccionar)
+              </span>
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input id="filterOnlyWithCodes" type="checkbox" onchange="renderRecentVideosList()" class="rounded bg-slate-900 border-slate-700 text-violet-600" />
+                Mostrar solo videos con códigos
+              </label>
+            </div>
+            <div id="recentVideosList" class="max-h-60 overflow-y-auto space-y-1.5 pr-1"></div>
+          </div>
+
+          <!-- BUSCAR VIDEO ESPECÍFICO POR URL O ID -->
+          <div class="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row gap-2">
+            <input
+              id="customVideoInput"
+              type="text"
+              placeholder="O pega la URL o ID de otro video de YouTube (ej. https://www.youtube.com/watch?v=...)"
+              class="flex-1 px-3.5 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-xs focus:outline-none focus:border-sky-500"
+            />
+            <button
+              id="btnPreviewCustomVideo"
+              onclick="previewCustomVideo()"
+              class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-semibold transition"
+            >
+              🔍 Analizar URL / ID
+            </button>
           </div>
         </div>
 
@@ -333,6 +384,17 @@
   <script>
     let currentHistoryFilterPid = null;
     let cachedAccountSummaries = [];
+    let cachedRecentVideos = [];
+    let selectedVideo = null;
+    let lastProcessedVideoCache = null;
+
+    function escapeHtml(text) {
+      return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
     let frontendTranslations = {
       messages: {},
       statuses: {
@@ -411,24 +473,116 @@
       return false;
     }
 
-    function renderVideoCard(video) {
+    function renderVideoCard(video, isManualSelection = false) {
       if (!video) return;
       const titleEl = document.getElementById('videoTitle');
       titleEl.textContent = video.title || 'Video sin título';
       titleEl.href = video.video_url || 'https://www.youtube.com/@NomidorLeveling/videos';
 
+      const pubStr = video.published_at ? String(video.published_at).slice(0, 10) : 'Reciente';
       document.getElementById('videoMeta').textContent =
-        `ID: ${video.video_id} • Publicado: ${video.published_at || 'Reciente'} • Canal: ${video.channel_name}`;
+        `ID: ${video.video_id} • Publicado: ${pubStr} • Canal: ${video.channel_name || 'NomidorLeveling'}`;
+
+      const badgeEl = document.getElementById('videoSelectionBadge');
+      const btnReset = document.getElementById('btnResetSelectedVideo');
+      const btnClaim = document.getElementById('btnClaimSelectedVideo');
+
+      if (isManualSelection) {
+        badgeEl.textContent = '★ Video Seleccionado';
+        badgeEl.className = 'px-2 py-0.5 text-[10px] font-semibold rounded-full bg-violet-500/25 text-violet-200 border border-violet-500/50';
+        btnReset.classList.remove('hidden');
+        btnClaim.textContent = '⚡ Reclamar de este Video';
+      } else {
+        badgeEl.textContent = 'Último procesado';
+        badgeEl.className = 'px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+        btnReset.classList.add('hidden');
+        btnClaim.textContent = '⚡ Reclamar Códigos';
+      }
 
       const codesContainer = document.getElementById('videoCodesList');
       const codes = video.extracted_codes || [];
       if (codes.length === 0) {
-        codesContainer.innerHTML = `<span class="text-xs text-amber-400">No se detectaron códigos en la descripción de este video.</span>`;
+        codesContainer.innerHTML = `<span class="text-xs text-amber-400">No se detectaron códigos de Solo Leveling: ARISE en la descripción de este video (puede ser de otro juego).</span>`;
       } else {
         codesContainer.innerHTML = codes.map(code =>
-          `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${code}</span>`
+          `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${escapeHtml(code)}</span>`
         ).join('');
       }
+    }
+
+    function renderRecentVideosList() {
+      const section = document.getElementById('recentVideosSection');
+      const listEl = document.getElementById('recentVideosList');
+      const onlyWithCodes = document.getElementById('filterOnlyWithCodes').checked;
+
+      if (!cachedRecentVideos || cachedRecentVideos.length === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+
+      section.classList.remove('hidden');
+      const filtered = onlyWithCodes
+        ? cachedRecentVideos.filter(v => (v.codes_count || 0) > 0)
+        : cachedRecentVideos;
+
+      document.getElementById('recentVideosHeader').textContent =
+        `Últimos videos del canal (${filtered.length} mostrados de ${cachedRecentVideos.length}) — haz clic para elegir`;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 italic p-2">Ninguno de los últimos ${cachedRecentVideos.length} videos contiene códigos detectados.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(v => {
+        const isSelected = selectedVideo && selectedVideo.video_id === v.video_id;
+        const pub = v.published_at ? String(v.published_at).slice(0, 10) : '';
+        const count = v.codes_count || 0;
+        const pending = v.pending_codes_count || 0;
+
+        let pill = '';
+        if (count > 0 && pending > 0) {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${count} códigos (${pending} nuevos)</span>`;
+        } else if (count > 0) {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">${count} códigos (Al día)</span>`;
+        } else {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] rounded-full bg-slate-800 text-slate-400 border border-slate-700">Sin códigos / Otro juego</span>`;
+        }
+
+        const rowClass = isSelected
+          ? 'bg-violet-950/60 border-violet-500/70 ring-1 ring-violet-500/40'
+          : 'bg-slate-900/70 border-slate-800 hover:border-sky-500/50 hover:bg-slate-800/70';
+
+        return `
+          <button type="button" onclick="selectVideoById('${escapeHtml(v.video_id)}')"
+            class="w-full text-left p-2.5 rounded-xl border ${rowClass} flex items-center justify-between gap-3 transition">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold ${isSelected ? 'text-white' : 'text-slate-200'} truncate">
+                ${isSelected ? '▶ ' : ''}${escapeHtml(v.title)}
+              </p>
+              <p class="text-[11px] text-slate-400 font-mono mt-0.5">
+                ${pub ? pub + ' • ' : ''}ID: ${escapeHtml(v.video_id)}${v.is_processed ? ' • ✓ Analizado antes' : ''}
+              </p>
+            </div>
+            ${pill}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectVideoById(videoId) {
+      const found = cachedRecentVideos.find(v => v.video_id === videoId);
+      if (!found) return;
+      selectedVideo = found;
+      renderVideoCard(selectedVideo, true);
+      renderRecentVideosList();
+    }
+
+    function clearSelectedVideo() {
+      selectedVideo = null;
+      if (lastProcessedVideoCache) {
+        renderVideoCard(lastProcessedVideoCache, false);
+      }
+      renderRecentVideosList();
     }
 
     function renderAccountCards(summaries, totalCount) {
@@ -543,9 +697,12 @@
         document.getElementById('statAccounts').textContent =
           `${data.stats.active_accounts} / ${data.stats.total_accounts}`;
 
-        // Último video
+        // Último video (solo actualizar automáticamente si el usuario no eligió otro video manualmente)
         if (data.last_video) {
-          renderVideoCard(data.last_video);
+          lastProcessedVideoCache = data.last_video;
+          if (!selectedVideo) {
+            renderVideoCard(data.last_video, false);
+          }
         }
 
         if (data.translations) {
@@ -734,28 +891,76 @@
       }
     }
 
-    async function previewYoutube() {
-      const btn = document.getElementById('btnPreviewYoutube');
-      btn.disabled = true;
-      btn.textContent = '⏳ Consultando...';
+    async function loadChannelVideos(forceRefresh = false) {
+      const btnCard = document.getElementById('btnLoadVideos');
+      const btnHeader = document.getElementById('btnLoadVideosHeader');
+      btnCard.disabled = true;
+      btnHeader.disabled = true;
+      btnCard.textContent = '⏳ Cargando RSS...';
+      btnHeader.textContent = '⏳ Cargando videos...';
       try {
-        const res = await fetch('/api/youtube/preview');
+        const res = await fetch(`/api/youtube/videos?limit=15&refresh=${forceRefresh ? 'true' : 'false'}`);
+        if (res.ok) {
+          const data = await res.json();
+          cachedRecentVideos = data.videos || [];
+          // Si el usuario aún no eligió un video y hay alguno con códigos, pre-seleccionarlo automáticamente
+          if (!selectedVideo && cachedRecentVideos.length > 0) {
+            const firstWithCodes = cachedRecentVideos.find(v => (v.codes_count || 0) > 0);
+            selectedVideo = firstWithCodes || cachedRecentVideos[0];
+            renderVideoCard(selectedVideo, true);
+          }
+          renderRecentVideosList();
+        } else {
+          alert('No se pudo cargar la lista de videos de YouTube. Revisa tu conexión.');
+        }
+      } finally {
+        btnCard.disabled = false;
+        btnHeader.disabled = false;
+        btnCard.textContent = '📋 Cargar Últimos Videos';
+        btnHeader.textContent = '📋 Elegir Video del Canal';
+      }
+    }
+
+    async function previewCustomVideo() {
+      const input = document.getElementById('customVideoInput');
+      const btn = document.getElementById('btnPreviewCustomVideo');
+      const ref = input.value.trim();
+      if (!ref) return;
+
+      btn.disabled = true;
+      btn.textContent = '⏳ Analizando...';
+      try {
+        const res = await fetch(`/api/youtube/preview?video_id=${encodeURIComponent(ref)}`);
         if (res.ok) {
           const video = await res.json();
-          renderVideoCard(video);
+          selectedVideo = video;
+          renderVideoCard(video, true);
+          renderRecentVideosList();
+          input.value = '';
+        } else {
+          const err = await res.json();
+          alert(err.detail || 'No se pudo analizar ese video. Verifica la URL o ID de YouTube.');
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = '🔍 Ver Último Video';
+        btn.textContent = '🔍 Analizar URL / ID';
       }
     }
 
     async function triggerSync(forceRecheck) {
-      await fetch('/api/claims/sync', {
+      const payload = {
+        force_recheck_video: forceRecheck,
+        video_id: selectedVideo ? selectedVideo.video_id : null
+      };
+      const res = await fetch('/api/claims/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force_recheck_video: forceRecheck })
+        body: JSON.stringify(payload)
       });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo iniciar la sincronización.');
+      }
       fetchDashboard();
     }
 

@@ -33,6 +33,7 @@ class ManualRedeemInput(BaseModel):
 
 class SyncInput(BaseModel):
     force_recheck_video: bool = False
+    video_id: Optional[str] = None
 
 
 class SchedulerInput(BaseModel):
@@ -92,11 +93,24 @@ def create_web_app(
     def get_translations():
         return ResponseTranslator.get_frontend_dictionary()
 
+    @router.get("/youtube/videos")
+    def list_recent_youtube_videos(
+        limit: int = Query(default=15, ge=1, le=15),
+        refresh: bool = Query(default=False),
+    ):
+        videos = claim_service.list_recent_videos(limit=limit, force_refresh=refresh)
+        return {"count": len(videos), "videos": videos}
+
     @router.get("/youtube/preview")
-    def preview_latest_youtube_video():
-        video = claim_service.preview_latest_video()
+    def preview_youtube_video(video_id: Optional[str] = Query(default=None)):
+        video = claim_service.preview_video(video_ref=video_id)
         if not video:
-            raise HTTPException(status_code=502, detail="No se pudo consultar el último video de @NomidorLeveling.")
+            detail = (
+                f"No se pudo consultar el video '{video_id}'. Verifica el ID o URL de YouTube."
+                if video_id
+                else "No se pudo consultar el último video de @NomidorLeveling."
+            )
+            raise HTTPException(status_code=502, detail=detail)
         return asdict(video)
 
     @router.post("/claims/sync")
@@ -106,8 +120,14 @@ def create_web_app(
         background_tasks.add_task(
             claim_service.sync_and_claim_from_youtube,
             force_recheck_video=payload.force_recheck_video,
+            video_id_or_url=payload.video_id,
         )
-        return {"status": "STARTED", "message": "Sincronización iniciada en segundo plano con protección Anti-Ban."}
+        msg = (
+            f"Análisis y canje iniciado para el video seleccionado ({payload.video_id})."
+            if payload.video_id
+            else "Sincronización iniciada en segundo plano con protección Anti-Ban."
+        )
+        return {"status": "STARTED", "message": msg}
 
     @router.post("/claims/manual")
     def trigger_manual_redeem(payload: ManualRedeemInput, background_tasks: BackgroundTasks):

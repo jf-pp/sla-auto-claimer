@@ -1,15 +1,46 @@
-from typing import List
+from typing import List, Optional
 from src.application.account_service import AccountService
 from src.application.claim_service import AutoClaimService
 
 
-def run_cli_sync(claim_service: AutoClaimService, force: bool = False) -> None:
-    """Modo Consola (CLI) para sincronizar con @NomidorLeveling y canjear códigos nuevos."""
+def run_cli_list_videos(claim_service: AutoClaimService, limit: int = 15) -> None:
+    """Lista los videos recientes de @NomidorLeveling mostrando cuáles tienen códigos de SLA."""
+    print("=" * 84)
+    print("  VIDEOS RECIENTES DE @NomidorLeveling (MODO ANTI-BAN RSS XML)")
+    print("=" * 84)
+    videos = claim_service.list_recent_videos(limit=limit, force_refresh=True)
+    if not videos:
+        print("  No se pudieron obtener videos del canal. Revisa tu conexión.")
+        print("=" * 84)
+        return
+
+    for idx, v in enumerate(videos, start=1):
+        pub = (v.get("published_at") or "")[:10]
+        count = v.get("codes_count", 0)
+        pending = v.get("pending_codes_count", 0)
+        if count > 0:
+            tag = f"[{count} códigos | {pending} nuevos]"
+        else:
+            tag = "[Sin códigos / Otro juego]"
+        print(f"  {idx:2d}. {v['video_id']} | {pub:10s} | {tag:28s} | {v['title']}")
+    print("-" * 84)
+    print("  Para analizar y reclamar un video específico usa:")
+    print("    python main.py --cli --video <VIDEO_ID_O_URL>")
+    print("=" * 84)
+
+
+def run_cli_sync(
+    claim_service: AutoClaimService,
+    force: bool = False,
+    video: Optional[str] = None,
+) -> None:
+    """Modo Consola (CLI) para sincronizar con @NomidorLeveling (o un video elegido) y canjear códigos nuevos."""
     print("=" * 72)
     print("  SOLO LEVELING: ARISE — AUTO-CLAIMER (MODO CLI ANTI-BAN)")
     print("=" * 72)
     report = claim_service.sync_and_claim_from_youtube(
         force_recheck_video=force,
+        video_id_or_url=video,
         on_log=lambda msg: print(f"  {msg}"),
     )
     print("-" * 72)
