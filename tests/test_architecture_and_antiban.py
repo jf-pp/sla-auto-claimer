@@ -1,21 +1,33 @@
 import os
 import tempfile
 import unittest
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 from src.application.account_service import AccountService
 from src.application.claim_service import AutoClaimService
 from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import ClaimStatus, PlayerAccount, RedeemResult, VideoMetadata
 from src.domain.ports import ICouponRedeemer, IVideoProvider
 from src.infrastructure.database.sqlite_repo import SQLiteRepository
+from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 
 
 class FakeVideoProvider(IVideoProvider):
-    def __init__(self, video: VideoMetadata) -> None:
+    def __init__(self, video: VideoMetadata, recent_videos: Optional[List[VideoMetadata]] = None) -> None:
         self.video = video
+        self.recent_videos = recent_videos if recent_videos is not None else [video]
 
     def get_latest_video(self) -> Optional[VideoMetadata]:
         return self.video
+
+    def get_recent_videos(self, limit: int = 15) -> List[VideoMetadata]:
+        return self.recent_videos[:limit]
+
+    def get_video_by_id_or_url(self, video_ref: str) -> Optional[VideoMetadata]:
+        extracted = YouTubeProvider.extract_video_id(video_ref) or video_ref.strip()
+        for v in self.recent_videos:
+            if v.video_id == extracted or v.video_url == video_ref.strip():
+                return v
+        return None
 
 
 class FakeCouponRedeemer(ICouponRedeemer):
@@ -318,6 +330,80 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
 
             summaries = acc_service.list_account_summaries()
             self.assertEqual(len(summaries), 2)
+
+    def test_video_selector_when_latest_is_other_game(self):
+        # 1. Validar extracción de ID desde varios formatos de URL de YouTube
+        self.assertEqual(YouTubeProvider.extract_video_id("kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertEqual(
+            YouTubeProvider.extract_video_id("https://www.youtube.com/watch?v=kFnJwbsXk8A&t=30s"),
+            "kFnJwbsXk8A",
+        )
+        self.assertEqual(YouTubeProvider.extract_video_id("https://youtu.be/kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertEqual(YouTubeProvider.extract_video_id("https://www.youtube.com/shorts/kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertIsNone(YouTubeProvider.extract_video_id("invalido"))
+        self.assertIsNone(YouTubeProvider.extract_video_id("https://example.com/sin-video"))
+
+        # 2. Simular canal donde el último video es de otro juego (sin códigos) y el 2do es de Solo Leveling
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_video_select.db")
+            repo = SQLiteRepository(db_path=db_path)
+            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            other_game_video = VideoMetadata(
+                video_id="OTHERGAME01",
+                title="Saint Seiya Awakening - Nueva actualización",
+                published_at="2026-12-04",
+                description="Hoy analizamos al nuevo caballero dorado en Saint Seiya!",
+                video_url="https://www.youtube.com/watch?v=OTHERGAME01",
+            )
+            sla_video = VideoMetadata(
+                video_id="SLAVIDEO002",
+                title="Solo Leveling Arise - Nuevos Códigos Diciembre",
+                published_at="2026-12-03",
+                description="(Valido hasta el 31 Diciembre)\nDECEMBERSLA\nWINTER2026\n",
+                video_url="https://www.youtube.com/watch?v=SLAVIDEO002",
+            )
+
+            fake_yt = FakeVideoProvider(video=other_game_video, recent_videos=[other_game_video, sla_video])
+            fake_nm = FakeCouponRedeemer(
+                {"DECEMBERSLA": ClaimStatus.SUCCESS, "WINTER2026": ClaimStatus.SUCCESS}
+            )
+
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            recent = claim_service.list_recent_videos(limit=10, force_refresh=True)
+            self.assertEqual(len(recent), 2)
+            self.assertEqual(recent[0]["video_id"], "OTHERGAME01")
+            self.assertEqual(recent[0]["codes_count"], 0)
+            self.assertEqual(recent[1]["video_id"], "SLAVIDEO002")
+            self.assertEqual(recent[1]["codes_count"], 2)
+            self.assertEqual(recent[1]["pending_codes_count"], 2)
+
+            # Analizar y reclamar específicamente el 2do video (por URL completa)
+            report = claim_service.sync_and_claim_from_youtube(
+                video_id_or_url="https://www.youtube.com/watch?v=SLAVIDEO002"
+            )
+            self.assertEqual(report.video.video_id, "SLAVIDEO002")
+            self.assertEqual(report.extracted_codes, ["DECEMBERSLA", "WINTER2026"])
+            self.assertEqual(len(report.claims_executed), 2)
+            self.assertEqual(
+                fake_nm.calls,
+                [
+                    ("4406E06539DD4EB1B8764B08A675A43F", "DECEMBERSLA"),
+                    ("4406E06539DD4EB1B8764B08A675A43F", "WINTER2026"),
+                ],
+            )
+
+            # Verificar que ahora el listado marca pending_codes_count == 0 para ese video
+            recent_after = claim_service.list_recent_videos(limit=10, force_refresh=False)
+            self.assertEqual(recent_after[1]["pending_codes_count"], 0)
+            self.assertTrue(recent_after[1]["is_processed"])
 
 
 if __name__ == "__main__":
