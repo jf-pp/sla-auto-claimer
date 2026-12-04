@@ -1,7 +1,8 @@
+from contextlib import contextmanager
 import json
 import os
 import sqlite3
-from typing import List, Optional
+from typing import Iterator, List, Optional
 from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import (
     AccountSummary,
@@ -26,10 +27,15 @@ class SQLiteRepository(IStorageRepository):
         os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
         self._init_db()
 
-    def _get_conn(self) -> sqlite3.Connection:
+    @contextmanager
+    def _get_conn(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         with self._get_conn() as conn:
