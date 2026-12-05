@@ -51,6 +51,8 @@ class AutoClaimService:
         self.live_logs: List[str] = []
         self.circuit_breaker_active: bool = False
         self.last_run_report: Optional[RunReport] = None
+        self._recent_videos_cache: List[VideoMetadata] = []
+        self._recent_videos_fetched_at: float = 0.0
 
     def _emit_log(
         self,
@@ -77,13 +79,72 @@ class AutoClaimService:
         video.extracted_codes = CodeExtractor.extract_codes(video.description)
         return video
 
+    def preview_video(self, video_ref: Optional[str] = None) -> Optional[VideoMetadata]:
+        """Obtiene y analiza un video específico (por ID o URL) o el último video sin enviar nada a Netmarble."""
+        if not video_ref or not video_ref.strip():
+            return self.preview_latest_video()
+        video = self.video_provider.get_video_by_id_or_url(video_ref.strip())
+        if not video:
+            return None
+        video.extracted_codes = CodeExtractor.extract_codes(video.description)
+        return video
+
+    def list_recent_videos(self, limit: int = 15, force_refresh: bool = False) -> List[Dict]:
+        """Lista los videos recientes del canal con sus códigos extraídos y estado de procesamiento,
+        usando caché en memoria (5 min) para no consultar YouTube repetidamente (Anti-Ban).
+        """
+        now = time.time()
+        cache_valid = (
+            not force_refresh
+            and len(self._recent_videos_cache) > 0
+            and (now - self._recent_videos_fetched_at) < 300.0
+        )
+
+        if not cache_valid:
+            fetched = self.video_provider.get_recent_videos(limit=limit)
+            for v in fetched:
+                v.extracted_codes = CodeExtractor.extract_codes(v.description)
+            if fetched:
+                self._recent_videos_cache = fetched
+                self._recent_videos_fetched_at = now
+
+        videos = self._recent_videos_cache[:limit]
+        active_accounts = self.repo.get_accounts(only_active=True)
+
+        enriched: List[Dict] = []
+        for v in videos:
+            is_processed = self.repo.is_video_processed(v.video_id)
+            pending_count = 0
+            if v.extracted_codes and active_accounts:
+                for code in v.extracted_codes:
+                    if self.repo.is_code_globally_dead(code):
+                        continue
+                    if any(not self.repo.has_account_tried_code(acc.pid, code) for acc in active_accounts):
+                        pending_count += 1
+
+            enriched.append(
+                {
+                    "video_id": v.video_id,
+                    "title": v.title,
+                    "published_at": v.published_at,
+                    "video_url": v.video_url,
+                    "channel_name": v.channel_name,
+                    "extracted_codes": v.extracted_codes,
+                    "codes_count": len(v.extracted_codes),
+                    "pending_codes_count": pending_count,
+                    "is_processed": is_processed,
+                }
+            )
+        return enriched
+
     def sync_and_claim_from_youtube(
         self,
         force_recheck_video: bool = False,
+        video_id_or_url: Optional[str] = None,
         on_log: Optional[Callable[[str], None]] = None,
     ) -> RunReport:
         """Flujo completo:
-        1. Consulta el último video de @NomidorLeveling (RSS XML / yt-dlp).
+        1. Consulta el video seleccionado (por ID/URL) o el último video de @NomidorLeveling (RSS XML / yt-dlp).
         2. Verifica caché de video_id (si ya se procesó para todas las cuentas activas y no se fuerza, termina).
         3. Extrae códigos válidos con CodeExtractor.
         4. Ejecuta el canje protegido para todas las cuentas activas.
@@ -97,20 +158,39 @@ class AutoClaimService:
         self.is_running = True
         report = RunReport(started_at=datetime.now().isoformat())
         try:
-            self._emit_log("Consultando último video de @NomidorLeveling (Modo Anti-Ban RSS/Metadata)...", report, on_log)
-            video = self.video_provider.get_latest_video()
-            if not video:
-                self._emit_log("No se pudo obtener el último video de YouTube. Revisa tu conexión.", report, on_log)
-                report.finished_at = datetime.now().isoformat()
-                self.last_run_report = report
-                return report
+            target_ref = (video_id_or_url or "").strip()
+            if target_ref:
+                self._emit_log(
+                    f"Consultando video seleccionado '{target_ref}' (Modo Anti-Ban RSS/Metadata)...",
+                    report,
+                    on_log,
+                )
+                video = self.video_provider.get_video_by_id_or_url(target_ref)
+                if not video:
+                    self._emit_log(
+                        f"No se pudo obtener el video '{target_ref}' de YouTube. Verifica el ID o la URL.",
+                        report,
+                        on_log,
+                    )
+                    report.finished_at = datetime.now().isoformat()
+                    self.last_run_report = report
+                    return report
+            else:
+                self._emit_log("Consultando último video de @NomidorLeveling (Modo Anti-Ban RSS/Metadata)...", report, on_log)
+                video = self.video_provider.get_latest_video()
+                if not video:
+                    self._emit_log("No se pudo obtener el último video de YouTube. Revisa tu conexión.", report, on_log)
+                    report.finished_at = datetime.now().isoformat()
+                    self.last_run_report = report
+                    return report
 
             video.extracted_codes = CodeExtractor.extract_codes(video.description)
             report.video = video
             report.extracted_codes = video.extracted_codes
 
+            label_prefix = "Video seleccionado" if target_ref else "Último video detectado"
             self._emit_log(
-                f"Último video detectado: '{video.title}' (ID: {video.video_id}) -> "
+                f"{label_prefix}: '{video.title}' (ID: {video.video_id}) -> "
                 f"{len(video.extracted_codes)} código(s) encontrado(s): {', '.join(video.extracted_codes) or 'Ninguno'}",
                 report,
                 on_log,
@@ -147,7 +227,7 @@ class AutoClaimService:
             self.repo.save_processed_video(video)
 
             if not video.extracted_codes:
-                self._emit_log("El último video no contiene códigos de canje en la descripción.", report, on_log)
+                self._emit_log("El video seleccionado no contiene códigos de canje en la descripción.", report, on_log)
                 report.finished_at = datetime.now().isoformat()
                 self.last_run_report = report
                 return report
@@ -316,6 +396,17 @@ class AutoClaimService:
                     on_log,
                 )
 
+                # Si la cuenta tiene un PID inválido en Netmarble, la pausamos automáticamente (Anti-Ban)
+                if result.status == ClaimStatus.INVALID_PID:
+                    self.repo.toggle_account(account.pid, False)
+                    self._emit_log(
+                        f"⚠️ [{account.alias}] Cuenta pausada automáticamente por seguridad Anti-Ban "
+                        "debido a PID inválido. Corrígelo en el Gestor de Cuentas antes de reactivarla.",
+                        report,
+                        on_log,
+                    )
+                    break
+
                 if result.should_trip_circuit_breaker:
                     self.circuit_breaker_active = True
                     report.circuit_breaker_tripped = True
@@ -327,10 +418,11 @@ class AutoClaimService:
                     )
                     return
 
-    def get_dashboard_summary(self) -> Dict:
+    def get_dashboard_summary(self, account_pid: Optional[str] = None) -> Dict:
         """Devuelve un resumen estructurado para cualquier capa de presentación (Web UI, API o CLI)."""
         accounts = self.repo.get_accounts(only_active=False)
-        history = self.repo.get_claim_history(limit=100)
+        account_summaries = self.repo.get_account_summaries()
+        history = self.repo.get_claim_history(account_pid=account_pid, limit=100)
         last_video = self.repo.get_last_processed_video()
 
         stats = {
@@ -351,6 +443,7 @@ class AutoClaimService:
             "stats": stats,
             "last_video": last_video,
             "accounts": accounts,
+            "account_summaries": account_summaries,
             "history": history,
             "live_logs": self.live_logs[-40:],
         }

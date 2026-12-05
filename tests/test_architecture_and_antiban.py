@@ -1,21 +1,33 @@
 import os
 import tempfile
 import unittest
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 from src.application.account_service import AccountService
 from src.application.claim_service import AutoClaimService
 from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import ClaimStatus, PlayerAccount, RedeemResult, VideoMetadata
 from src.domain.ports import ICouponRedeemer, IVideoProvider
 from src.infrastructure.database.sqlite_repo import SQLiteRepository
+from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 
 
 class FakeVideoProvider(IVideoProvider):
-    def __init__(self, video: VideoMetadata) -> None:
+    def __init__(self, video: VideoMetadata, recent_videos: Optional[List[VideoMetadata]] = None) -> None:
         self.video = video
+        self.recent_videos = recent_videos if recent_videos is not None else [video]
 
     def get_latest_video(self) -> Optional[VideoMetadata]:
         return self.video
+
+    def get_recent_videos(self, limit: int = 15) -> List[VideoMetadata]:
+        return self.recent_videos[:limit]
+
+    def get_video_by_id_or_url(self, video_ref: str) -> Optional[VideoMetadata]:
+        extracted = YouTubeProvider.extract_video_id(video_ref) or video_ref.strip()
+        for v in self.recent_videos:
+            if v.video_id == extracted or v.video_url == video_ref.strip():
+                return v
+        return None
 
 
 class FakeCouponRedeemer(ICouponRedeemer):
@@ -67,6 +79,52 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         # Verificar que stopwords como SOLOLEVELING, YOUTUBE, DISCORD fueron bloqueadas
         self.assertNotIn("SOLOLEVELING", codes)
         self.assertNotIn("NETMARBLE", codes)
+
+    def test_code_extractor_real_nomidor_25thanniv_description(self):
+        real_nomidor_desc = """
+        Solo Leveling Arise. El nuevo Jefe de Gremio es diferente a lo que hemos visto hasta ahora!
+        VOLVIO EL PARTNER PLUS CON CODIGOS GRATIS!: https://creator.netmarble.com/en/sololv/ranking/nomidor
+
+        NUEVA RULETA DIARIA/SEMANAL: https://slvshop.netmarble.com/en/item
+
+        (Valido hasta el 16 Diciembre)
+        NOVUDCOUP
+        DALUGOPLAYNOW
+        THALIACODEROSSI
+        BEYONDUPD4TE
+        25THANNIV
+        WITHYOUHUNTERS
+        ENDLESSAR1SE
+        BEYONDAR1SE
+        HUNT3RGU1DE
+
+        Quieres más contenido interesante? Mira estos videos!
+        GUIA COMPLETA UPDATE NOVIEMBRE: https://www.youtube.com/watch?v=HR7a4z8
+        GUIA ARMAS DE KAMISH: https://www.youtube.com/watch?v=M2cKvAk1UFM
+        GUIA THALIA DE ROSSI: https://www.youtube.com/watch?v=Pp1KGERDXp8
+        GUIA JEFE GREMIO FUEGO OSCURIDAD: https://www.youtube.com/watch?v=MtzHDxrdve8
+        """
+        codes = CodeExtractor.extract_codes(real_nomidor_desc)
+        self.assertEqual(
+            codes,
+            [
+                "NOVUDCOUP",
+                "DALUGOPLAYNOW",
+                "THALIACODEROSSI",
+                "BEYONDUPD4TE",
+                "25THANNIV",
+                "WITHYOUHUNTERS",
+                "ENDLESSAR1SE",
+                "BEYONDAR1SE",
+                "HUNT3RGU1DE",
+            ],
+        )
+        # Asegurar que 25THANNIV NO perdió el '25' y que ninguna palabra de los títulos fue extraída
+        self.assertIn("25THANNIV", codes)
+        self.assertNotIn("THANNIV", codes)
+        self.assertNotIn("RULETA", codes)
+        self.assertNotIn("KAMISH", codes)
+        self.assertNotIn("OSCURIDAD", codes)
 
     def test_deduplication_and_multi_account_protection(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -174,7 +232,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             payload, 200, "NOVUDCOUP", "4406E06539DD4EB1B8764B08A675A43F"
         )
         self.assertEqual(res.status, ClaimStatus.SUCCESS)
-        self.assertEqual(res.reward_name, "Custom Draw Ticket x10")
+        self.assertEqual(res.reward_name, "Ticket de Selección Personalizada x10")
 
         # Payload real en coreano cuando el código ya fue usado (HUNT3RGU1DE)
         used_payload = {
@@ -186,6 +244,166 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             used_payload, 400, "HUNT3RGU1DE", "4406E06539DD4EB1B8764B08A675A43F"
         )
         self.assertEqual(res_used.status, ClaimStatus.ALREADY_USED)
+        self.assertEqual(
+            res_used.message,
+            "Has superado el límite de canjes para este cupón (Ya fue reclamado).",
+        )
+
+        # Payload real en coreano cuando el código es incorrecto/inválido (ej. cuando lleva errorCode 24004 pero texto गलत)
+        invalid_payload = {
+            "httpStatus": 400,
+            "errorCode": 24004,
+            "errorMessage": "잘못된 쿠폰 번호입니다. 쿠폰을 다시 확인한 후 입력해 주세요.",
+        }
+        res_invalid = NetmarbleClient._evaluate_netmarble_payload(
+            invalid_payload, 400, "FAKECODE", "4406E06539DD4EB1B8764B08A675A43F"
+        )
+        self.assertEqual(res_invalid.status, ClaimStatus.INVALID)
+        self.assertEqual(
+            res_invalid.message,
+            "Número de cupón incorrecto o inexistente. Por favor, verifica el código e inténtalo de nuevo.",
+        )
+
+    def test_response_translator_fallback_for_unknown_messages(self):
+        from src.domain.translations import ResponseTranslator
+
+        # Si el mensaje existe en el archivo de traducción, lo devuelve en español
+        known = "이미 쿠폰을 사용하였거나, 유효기간이 지난 쿠폰입니다. 쿠폰을 다시 확인한 후 입력해 주세요"
+        self.assertEqual(
+            ResponseTranslator.translate_message(known),
+            "Este cupón ya fue utilizado o su fecha de validez ha expirado. Verifica el código.",
+        )
+
+        # Si aparece algo nuevo que no está en el archivo de traducción, lo muestra TAL CUAL
+        unknown_new_msg = "새로운 서버 점검 안내 메시지입니다 (Code 9999)"
+        self.assertEqual(
+            ResponseTranslator.translate_message(unknown_new_msg),
+            unknown_new_msg,
+        )
+
+    def test_player_account_manager_validation_stats_and_export(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_accounts.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 1. Validación Anti-Ban de formato PID (debe rechazar nombres cortos o inválidos)
+            with self.assertRaises(ValueError):
+                acc_service.upsert_account(pid="SungJinWoo", alias="PID Malo")
+
+            # 2. Edición completa de cuenta por ID (con migración en cascada de PID)
+            initial_accounts = acc_service.list_accounts()
+            self.assertEqual(len(initial_accounts), 1)
+            acc_id = initial_accounts[0].id
+            assert acc_id is not None
+
+            updated = acc_service.update_account(
+                account_id=acc_id,
+                pid="4406E06539DD4EB1B8764B08A675A43F",
+                alias="Cuenta Monarca Principal",
+                lang_cd="EN_US",
+                is_active=True,
+                notes="Servidor Global",
+            )
+            self.assertEqual(updated.alias, "Cuenta Monarca Principal")
+            self.assertEqual(updated.lang_cd, "EN_US")
+            self.assertEqual(updated.notes, "Servidor Global")
+
+            # 3. Exportar e Importar JSON
+            exported = acc_service.export_accounts_payload()
+            self.assertEqual(exported["count"], 1)
+
+            import_res = acc_service.import_accounts_payload(
+                [
+                    {
+                        "pid": "11112222333344445555666677778888",
+                        "alias": "Cuenta Importada F2P",
+                        "lang_cd": "ES_ES",
+                        "is_active": True,
+                        "notes": "Secundaria",
+                    },
+                    {"pid": "INVALID_SHORT", "alias": "Basura"},
+                ]
+            )
+            self.assertEqual(import_res["imported"], 1)
+            self.assertEqual(import_res["skipped"], 1)
+
+            summaries = acc_service.list_account_summaries()
+            self.assertEqual(len(summaries), 2)
+
+    def test_video_selector_when_latest_is_other_game(self):
+        # 1. Validar extracción de ID desde varios formatos de URL de YouTube
+        self.assertEqual(YouTubeProvider.extract_video_id("kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertEqual(
+            YouTubeProvider.extract_video_id("https://www.youtube.com/watch?v=kFnJwbsXk8A&t=30s"),
+            "kFnJwbsXk8A",
+        )
+        self.assertEqual(YouTubeProvider.extract_video_id("https://youtu.be/kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertEqual(YouTubeProvider.extract_video_id("https://www.youtube.com/shorts/kFnJwbsXk8A"), "kFnJwbsXk8A")
+        self.assertIsNone(YouTubeProvider.extract_video_id("invalido"))
+        self.assertIsNone(YouTubeProvider.extract_video_id("https://example.com/sin-video"))
+
+        # 2. Simular canal donde el último video es de otro juego (sin códigos) y el 2do es de Solo Leveling
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_video_select.db")
+            repo = SQLiteRepository(db_path=db_path)
+            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            other_game_video = VideoMetadata(
+                video_id="OTHERGAME01",
+                title="Saint Seiya Awakening - Nueva actualización",
+                published_at="2026-12-04",
+                description="Hoy analizamos al nuevo caballero dorado en Saint Seiya!",
+                video_url="https://www.youtube.com/watch?v=OTHERGAME01",
+            )
+            sla_video = VideoMetadata(
+                video_id="SLAVIDEO002",
+                title="Solo Leveling Arise - Nuevos Códigos Diciembre",
+                published_at="2026-12-03",
+                description="(Valido hasta el 31 Diciembre)\nDECEMBERSLA\nWINTER2026\n",
+                video_url="https://www.youtube.com/watch?v=SLAVIDEO002",
+            )
+
+            fake_yt = FakeVideoProvider(video=other_game_video, recent_videos=[other_game_video, sla_video])
+            fake_nm = FakeCouponRedeemer(
+                {"DECEMBERSLA": ClaimStatus.SUCCESS, "WINTER2026": ClaimStatus.SUCCESS}
+            )
+
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            recent = claim_service.list_recent_videos(limit=10, force_refresh=True)
+            self.assertEqual(len(recent), 2)
+            self.assertEqual(recent[0]["video_id"], "OTHERGAME01")
+            self.assertEqual(recent[0]["codes_count"], 0)
+            self.assertEqual(recent[1]["video_id"], "SLAVIDEO002")
+            self.assertEqual(recent[1]["codes_count"], 2)
+            self.assertEqual(recent[1]["pending_codes_count"], 2)
+
+            # Analizar y reclamar específicamente el 2do video (por URL completa)
+            report = claim_service.sync_and_claim_from_youtube(
+                video_id_or_url="https://www.youtube.com/watch?v=SLAVIDEO002"
+            )
+            self.assertEqual(report.video.video_id, "SLAVIDEO002")
+            self.assertEqual(report.extracted_codes, ["DECEMBERSLA", "WINTER2026"])
+            self.assertEqual(len(report.claims_executed), 2)
+            self.assertEqual(
+                fake_nm.calls,
+                [
+                    ("4406E06539DD4EB1B8764B08A675A43F", "DECEMBERSLA"),
+                    ("4406E06539DD4EB1B8764B08A675A43F", "WINTER2026"),
+                ],
+            )
+
+            # Verificar que ahora el listado marca pending_codes_count == 0 para ese video
+            recent_after = claim_service.list_recent_videos(limit=10, force_refresh=False)
+            self.assertEqual(recent_after[1]["pending_codes_count"], 0)
+            self.assertTrue(recent_after[1]["is_processed"])
 
 
 if __name__ == "__main__":
