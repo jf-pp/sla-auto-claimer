@@ -143,3 +143,10 @@ class IStorageRepository(ABC):
     ) -> List[CodeSuggestion]:
         """Devuelve sugerencias de autocompletado a partir de los códigos del historial local."""
         pass
+
+    @abstractmethod
+    def get_pending_known_codes_for_account(self, account_pid: str) -> List[str]:
+        """Devuelve los códigos activos conocidos (SUCCESS o ALREADY_USED en otras cuentas,
+        no expirados ni inválidos globalmente) que aún no han sido probados por esta cuenta.
+        """
+        pass
