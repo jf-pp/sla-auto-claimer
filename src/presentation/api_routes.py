@@ -69,8 +69,16 @@ def create_web_app(
         return HTMLResponse("<h1>Dashboard template not found</h1>", status_code=404)
 
     @router.get("/dashboard")
-    def get_dashboard_data(account_pid: Optional[str] = Query(default=None)):
-        summary = claim_service.get_dashboard_summary(account_pid=account_pid)
+    def get_dashboard_data(
+        account_pid: Optional[str] = Query(default=None),
+        q: Optional[str] = Query(default=None),
+        status: Optional[str] = Query(default=None),
+    ):
+        summary = claim_service.get_dashboard_summary(
+            account_pid=account_pid,
+            search_query=q,
+            status_filter=status,
+        )
         return {
             "is_running": summary["is_running"],
             "status_message": summary["status_message"],
@@ -87,6 +95,33 @@ def create_web_app(
             "history": [asdict(h) for h in summary["history"]],
             "live_logs": summary["live_logs"],
             "translations": ResponseTranslator.get_frontend_dictionary(),
+        }
+
+    @router.get("/history/search")
+    def search_claim_history(
+        q: Optional[str] = Query(default=None),
+        account_pid: Optional[str] = Query(default=None),
+        status: Optional[str] = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+    ):
+        rows = claim_service.search_history(
+            query=q,
+            account_pid=account_pid,
+            status=status,
+            limit=limit,
+        )
+        return {"count": len(rows), "history": [asdict(r) for r in rows]}
+
+    @router.get("/history/suggestions")
+    def suggest_history_codes(
+        q: str = Query(default=""),
+        account_pid: Optional[str] = Query(default=None),
+        limit: int = Query(default=10, ge=1, le=30),
+    ):
+        suggestions = claim_service.suggest_codes(query=q, account_pid=account_pid, limit=limit)
+        return {
+            "query": q.strip().upper(),
+            "suggestions": [asdict(s) for s in suggestions],
         }
 
     @router.get("/translations")

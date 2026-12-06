@@ -5,7 +5,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 from src.domain.code_extractor import CodeExtractor
-from src.domain.entities import ClaimRecord, ClaimStatus, PlayerAccount, VideoMetadata
+from src.domain.entities import ClaimRecord, ClaimStatus, CodeSuggestion, PlayerAccount, VideoMetadata
 from src.domain.ports import ICouponRedeemer, IStorageRepository, IVideoProvider
 
 
@@ -418,19 +418,58 @@ class AutoClaimService:
                     )
                     return
 
-    def get_dashboard_summary(self, account_pid: Optional[str] = None) -> Dict:
+    def search_history(
+        self,
+        query: Optional[str] = None,
+        account_pid: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[ClaimRecord]:
+        """Busca códigos en el historial local sin hacer peticiones externas (0% riesgo Anti-Ban)."""
+        return self.repo.search_claim_history(
+            query=query,
+            account_pid=account_pid,
+            status=status,
+            limit=limit,
+        )
+
+    def suggest_codes(
+        self,
+        query: str = "",
+        account_pid: Optional[str] = None,
+        limit: int = 10,
+    ) -> List[CodeSuggestion]:
+        """Devuelve sugerencias de autocompletado desde el historial local para verificar si un código ya fue reclamado."""
+        return self.repo.suggest_codes(query=query, account_pid=account_pid, limit=limit)
+
+    def get_dashboard_summary(
+        self,
+        account_pid: Optional[str] = None,
+        search_query: Optional[str] = None,
+        status_filter: Optional[str] = None,
+    ) -> Dict:
         """Devuelve un resumen estructurado para cualquier capa de presentación (Web UI, API o CLI)."""
         accounts = self.repo.get_accounts(only_active=False)
         account_summaries = self.repo.get_account_summaries()
-        history = self.repo.get_claim_history(account_pid=account_pid, limit=100)
+        all_history = self.repo.get_claim_history(account_pid=account_pid, limit=500)
+        history = (
+            self.repo.search_claim_history(
+                query=search_query,
+                account_pid=account_pid,
+                status=status_filter,
+                limit=100,
+            )
+            if (search_query or status_filter)
+            else all_history[:100]
+        )
         last_video = self.repo.get_last_processed_video()
 
         stats = {
-            "total_claims": len(history),
-            "success_count": sum(1 for h in history if h.status == ClaimStatus.SUCCESS),
-            "already_used_count": sum(1 for h in history if h.status == ClaimStatus.ALREADY_USED),
+            "total_claims": len(all_history),
+            "success_count": sum(1 for h in all_history if h.status == ClaimStatus.SUCCESS),
+            "already_used_count": sum(1 for h in all_history if h.status == ClaimStatus.ALREADY_USED),
             "expired_or_invalid_count": sum(
-                1 for h in history if h.status in (ClaimStatus.EXPIRED, ClaimStatus.INVALID)
+                1 for h in all_history if h.status in (ClaimStatus.EXPIRED, ClaimStatus.INVALID)
             ),
             "active_accounts": sum(1 for a in accounts if a.is_active),
             "total_accounts": len(accounts),

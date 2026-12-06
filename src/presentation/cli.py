@@ -62,6 +62,28 @@ def run_cli_manual(claim_service: AutoClaimService, codes: List[str]) -> None:
     print("=" * 72)
 
 
+def run_cli_search(claim_service: AutoClaimService, query: str) -> None:
+    """Busca códigos en el historial local (SQLite) para saber si ya fueron reclamados."""
+    print("=" * 84)
+    print(f"  BÚSQUEDA EN HISTORIAL LOCAL: '{query.strip().upper()}'")
+    print("=" * 84)
+    rows = claim_service.search_history(query=query, limit=50)
+    if not rows:
+        print(f"  ✓ No se encontraron registros para '{query.strip().upper()}' en tu historial local.")
+        print("    (Parece ser un código nuevo que aún no has intentado reclamar).")
+        print("=" * 84)
+        return
+
+    for item in rows:
+        dt = (item.claimed_at or "").replace("T", " ")[:19]
+        pid_short = f"{item.account_pid[:8]}...{item.account_pid[-4:]}"
+        reward = f" [{item.reward_name}]" if item.reward_name else ""
+        print(f"  • {item.coupon_code:18s} | {item.status.value:12s} | {pid_short} | {dt}{reward}")
+        if item.message:
+            print(f"      ↳ {item.message}")
+    print("=" * 84)
+
+
 def run_cli_status(account_service: AccountService, claim_service: AutoClaimService) -> None:
     """Muestra el estado detallado de cuentas (con estadísticas individuales) e historial en consola."""
     summary = claim_service.get_dashboard_summary()

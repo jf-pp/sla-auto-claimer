@@ -405,6 +405,64 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             self.assertEqual(recent_after[1]["pending_codes_count"], 0)
             self.assertTrue(recent_after[1]["is_processed"])
 
+    def test_history_search_and_autocomplete_suggestions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_search.db")
+            repo = SQLiteRepository(db_path=db_path)
+            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            video = VideoMetadata(
+                video_id="VID_SEARCH",
+                title="Códigos SLA",
+                published_at="2026-12-05",
+                description="Códigos:\n- HUNT3RGU1DE\n- WITHYOUHUNTERS\n- NOVUDCOUP\n- EXPIREDCODE1",
+                video_url="https://www.youtube.com/watch?v=VID_SEARCH",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "HUNT3RGU1DE": ClaimStatus.SUCCESS,
+                    "WITHYOUHUNTERS": ClaimStatus.ALREADY_USED,
+                    "NOVUDCOUP": ClaimStatus.SUCCESS,
+                    "EXPIREDCODE1": ClaimStatus.EXPIRED,
+                }
+            )
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+            claim_service.sync_and_claim_from_youtube()
+
+            # 1. Búsqueda parcial insensible a mayúsculas/minúsculas
+            hunt_results = claim_service.search_history(query="hunt")
+            self.assertEqual(len(hunt_results), 2)
+            found_codes = {r.coupon_code for r in hunt_results}
+            self.assertEqual(found_codes, {"HUNT3RGU1DE", "WITHYOUHUNTERS"})
+
+            # 2. Filtro combinado por estado
+            success_hunt = claim_service.search_history(query="hunt", status="SUCCESS")
+            self.assertEqual([r.coupon_code for r in success_hunt], ["HUNT3RGU1DE"])
+
+            # 3. Código nuevo que no existe en historial -> lista vacía
+            self.assertEqual(claim_service.search_history(query="BRANDNEWCODE99"), [])
+
+            # 4. Sugerencias de autocompletado: prefijo ('HUNT3RGU1DE') debe ir antes que subcadena ('WITHYOUHUNTERS')
+            suggestions = claim_service.suggest_codes(query="hunt")
+            self.assertEqual(len(suggestions), 2)
+            self.assertEqual(suggestions[0].coupon_code, "HUNT3RGU1DE")
+            self.assertEqual(suggestions[0].primary_status, ClaimStatus.SUCCESS)
+            self.assertEqual(suggestions[1].coupon_code, "WITHYOUHUNTERS")
+            self.assertEqual(suggestions[1].primary_status, ClaimStatus.ALREADY_USED)
+
+            # 5. Dashboard filtrado conserva estadísticas globales reales pero filtra la tabla de historial
+            summary = claim_service.get_dashboard_summary(search_query="NOVUD")
+            self.assertEqual(summary["stats"]["total_claims"], 4)
+            self.assertEqual(summary["stats"]["success_count"], 2)
+            self.assertEqual([h.coupon_code for h in summary["history"]], ["NOVUDCOUP"])
+
 
 if __name__ == "__main__":
     unittest.main()

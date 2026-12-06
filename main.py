@@ -17,6 +17,7 @@ from src.presentation.cli import (
     run_cli_account_toggle,
     run_cli_list_videos,
     run_cli_manual,
+    run_cli_search,
     run_cli_status,
     run_cli_sync,
 )
@@ -100,6 +101,11 @@ def main() -> None:
         help="Canjea uno o más códigos manualmente desde la consola.",
     )
     parser.add_argument(
+        "--search",
+        metavar="QUERY",
+        help="Busca un código en tu historial local para comprobar si ya fue reclamado.",
+    )
+    parser.add_argument(
         "--status",
         action="store_true",
         help="Muestra en consola las cuentas configuradas con sus estadísticas detalladas.",
@@ -157,6 +163,10 @@ def main() -> None:
 
     if args.status:
         run_cli_status(account_service, claim_service)
+        return
+
+    if args.search:
+        run_cli_search(claim_service, args.search)
         return
 
     if args.redeem:
