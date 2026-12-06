@@ -5,7 +5,6 @@ from src.domain.entities import ActorContext, AuditEntry, User
 from src.domain.ports import IPasswordHasher, IStorageRepository, ITokenProvider
 from src.domain.rbac import (
     AuthenticationError,
-    AuthorizationError,
     Permission,
     ROLE_PERMISSIONS,
     Role,
