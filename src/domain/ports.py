@@ -3,6 +3,7 @@ from typing import Callable, List, Optional
 from src.domain.entities import (
     AccountSummary,
     ClaimRecord,
+    CodeSuggestion,
     PlayerAccount,
     RedeemResult,
     VideoMetadata,
@@ -120,4 +121,25 @@ class IStorageRepository(ABC):
 
     @abstractmethod
     def get_claim_history(self, account_pid: Optional[str] = None, limit: int = 100) -> List[ClaimRecord]:
+        pass
+
+    @abstractmethod
+    def search_claim_history(
+        self,
+        query: Optional[str] = None,
+        account_pid: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[ClaimRecord]:
+        """Busca registros en el historial por texto (código, recompensa o mensaje), cuenta y/o estado."""
+        pass
+
+    @abstractmethod
+    def suggest_codes(
+        self,
+        query: str = "",
+        account_pid: Optional[str] = None,
+        limit: int = 10,
+    ) -> List[CodeSuggestion]:
+        """Devuelve sugerencias de autocompletado a partir de los códigos del historial local."""
         pass

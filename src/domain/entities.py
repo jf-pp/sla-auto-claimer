@@ -108,3 +108,14 @@ class ClaimRecord:
     source_video_id: str = "MANUAL"
     claimed_at: str = field(default_factory=lambda: datetime.now().isoformat())
     id: Optional[int] = None
+
+
+@dataclass
+class CodeSuggestion:
+    """Sugerencia de autocompletado basada en los códigos registrados en el historial local."""
+    coupon_code: str
+    primary_status: ClaimStatus
+    statuses: List[str] = field(default_factory=list)
+    account_pids: List[str] = field(default_factory=list)
+    reward_name: str = ""
+    last_claimed_at: Optional[str] = None
