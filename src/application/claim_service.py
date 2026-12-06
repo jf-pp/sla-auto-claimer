@@ -433,14 +433,101 @@ class AutoClaimService:
             limit=limit,
         )
 
+    def catch_up_account_with_known_codes(
+        self,
+        account_pid: str,
+        on_log: Optional[Callable[[str], None]] = None,
+    ) -> RunReport:
+        """Pone al día una cuenta (ej. recién agregada) canjeando únicamente los códigos activos conocidos
+        del historial local (SUCCESS o ALREADY_USED en otras cuentas, NO expirados/inválidos),
+        aplicando sesión limpia, Jitter Anti-Ban y Circuit Breaker.
+        """
+        if not self._lock.acquire(blocking=False):
+            report = RunReport(started_at=datetime.now().isoformat())
+            self._emit_log("Ya hay un proceso de canje en ejecución.", report, on_log)
+            report.finished_at = datetime.now().isoformat()
+            return report
+
+        self.is_running = True
+        report = RunReport(started_at=datetime.now().isoformat())
+        try:
+            account = self.repo.get_account_by_pid(account_pid)
+            if not account:
+                self._emit_log(f"No se encontró ninguna cuenta con PID {account_pid.strip().upper()}.", report, on_log)
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            if not account.is_active:
+                self._emit_log(
+                    f"[{account.alias}] La cuenta está pausada. Actívala antes de ponerla al día.",
+                    report,
+                    on_log,
+                )
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            pending_codes = self.repo.get_pending_known_codes_for_account(account.pid)
+            report.extracted_codes = pending_codes
+
+            if not pending_codes:
+                self._emit_log(
+                    f"[{account.alias}] Ya está al día con todos los códigos activos conocidos del historial. "
+                    "0 peticiones enviadas.",
+                    report,
+                    on_log,
+                )
+                report.finished_at = datetime.now().isoformat()
+                self.last_run_report = report
+                return report
+
+            self._emit_log(
+                f"[{account.alias}] Poniendo al día con {len(pending_codes)} código(s) activo(s) del historial: "
+                f"{', '.join(pending_codes)}",
+                report,
+                on_log,
+            )
+            self.coupon_redeemer.reset_session()
+            self._process_codes_for_accounts(
+                codes=pending_codes,
+                accounts=[account],
+                source_video_id="CATCH_UP",
+                report=report,
+                on_log=on_log,
+            )
+            report.finished_at = datetime.now().isoformat()
+            self.last_run_report = report
+            self._emit_log(f"[{account.alias}] Puesta al día finalizada.", report, on_log)
+            return report
+        finally:
+            self.is_running = False
+            self._lock.release()
+
     def suggest_codes(
         self,
         query: str = "",
         account_pid: Optional[str] = None,
         limit: int = 10,
     ) -> List[CodeSuggestion]:
-        """Devuelve sugerencias de autocompletado desde el historial local para verificar si un código ya fue reclamado."""
-        return self.repo.suggest_codes(query=query, account_pid=account_pid, limit=limit)
+        """Devuelve sugerencias de autocompletado enriquecidas con el estado multi-cuenta
+        (en cuántas cuentas activas ya existe y en cuáles sigue pendiente).
+        """
+        suggestions = self.repo.suggest_codes(query=query, account_pid=account_pid, limit=limit)
+        active_accounts = self.repo.get_accounts(only_active=True)
+        total_active = len(active_accounts)
+
+        for item in suggestions:
+            item.active_accounts_total = total_active
+            if self.repo.is_code_globally_dead(item.coupon_code):
+                item.active_accounts_pending = []
+            else:
+                item.active_accounts_pending = [
+                    acc.alias
+                    for acc in active_accounts
+                    if not self.repo.has_account_tried_code(acc.pid, item.coupon_code)
+                ]
+        return suggestions
 
     def get_dashboard_summary(
         self,
