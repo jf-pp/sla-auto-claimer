@@ -528,6 +528,117 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             sug_after = claim_service.suggest_codes(query="ACTIVE01")
             self.assertEqual(sug_after[0].active_accounts_pending, [])
 
+    def test_rbac_admin_player_auth_and_ownership_isolation(self):
+        from src.application.auth_service import AuthService
+        from src.domain.rbac import AuthenticationError, AuthorizationError, Role
+        from src.infrastructure.security.jwt_provider import HmacJwtProvider
+        from src.infrastructure.security.password_hasher import PBKDF2PasswordHasher
+
+        # 1. Validar Hasher PBKDF2 y JWT HS256 (100% stdlib)
+        hasher = PBKDF2PasswordHasher(iterations=10_000)
+        h1 = hasher.hash_password("mi_clave_secreta")
+        h2 = hasher.hash_password("mi_clave_secreta")
+        self.assertNotEqual(h1, h2)  # Sal aleatoria distinta cada vez
+        self.assertTrue(hasher.verify_password("mi_clave_secreta", h1))
+        self.assertFalse(hasher.verify_password("clave_incorrecta", h1))
+
+        jwt_provider = HmacJwtProvider(secret_key="super_secret_test_key_for_hs256")
+        tok = jwt_provider.create_token({"sub": "1", "role": "ADMIN"}, ttl_seconds=120)
+        decoded = jwt_provider.verify_token(tok)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(decoded["sub"], "1")
+        # Token alterado debe ser rechazado
+        self.assertIsNone(jwt_provider.verify_token(tok[:-3] + "XYZ"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_rbac.db")
+            repo = SQLiteRepository(db_path=db_path)
+            auth_service = AuthService(
+                repo=repo,
+                password_hasher=hasher,
+                token_provider=jwt_provider,
+                default_admin_username="admin",
+                default_admin_password="admin_password_123",
+            )
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 2. Login del ADMIN y creación de un usuario PLAYER ('juan')
+            with self.assertRaises(AuthenticationError):
+                auth_service.login("admin", "mal_password")
+
+            admin_login = auth_service.login("admin", "admin_password_123")
+            admin_actor = auth_service.resolve_actor_from_token(admin_login["token"])
+            assert admin_actor is not None
+            self.assertEqual(admin_actor.role, Role.ADMIN)
+
+            juan_info = auth_service.create_user(admin_actor, "juan", "juan_pass_123", "PLAYER")
+            self.assertEqual(juan_info["role"], "PLAYER")
+
+            juan_login = auth_service.login("juan", "juan_pass_123")
+            juan_actor = auth_service.resolve_actor_from_token(juan_login["token"])
+            assert juan_actor is not None
+            self.assertEqual(juan_actor.role, Role.PLAYER)
+
+            # 3. PLAYER NO puede gestionar usuarios ni leer auditoría
+            with self.assertRaises(AuthorizationError):
+                auth_service.list_users(juan_actor)
+            with self.assertRaises(AuthorizationError):
+                auth_service.list_audit_logs(juan_actor)
+
+            # 4. Aislamiento estricto por propietario (Ownership):
+            # Juan agrega su propio PID y NO ve el PID del ADMIN
+            juan_acc = acc_service.upsert_account(
+                pid="AAAA1111BBBB2222CCCC3333DDDD4444",
+                alias="Cuenta de Juan",
+                actor=juan_actor,
+            )
+            self.assertEqual(juan_acc.owner_user_id, juan_actor.user_id)
+
+            juan_visible = acc_service.list_accounts(actor=juan_actor)
+            self.assertEqual([a.pid for a in juan_visible], ["AAAA1111BBBB2222CCCC3333DDDD4444"])
+
+            admin_visible = acc_service.list_accounts(actor=admin_actor)
+            self.assertEqual(len(admin_visible), 2)
+
+            # Juan NO puede editar, pausar, borrar ni sobrescribir la cuenta del ADMIN
+            with self.assertRaises(AuthorizationError):
+                acc_service.upsert_account(pid="4406E06539DD4EB1B8764B08A675A43F", alias="Robada", actor=juan_actor)
+            with self.assertRaises(AuthorizationError):
+                acc_service.set_account_active("4406E06539DD4EB1B8764B08A675A43F", False, actor=juan_actor)
+            with self.assertRaises(AuthorizationError):
+                acc_service.remove_account("4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor)
+
+            # 5. Al ejecutar canjes como PLAYER, SOLO se canjea en la cuenta de Juan (0 peticiones a la del ADMIN)
+            video = VideoMetadata(
+                video_id="VID_RBAC",
+                title="Códigos",
+                published_at="2026-12-05",
+                description="Códigos:\n- RBACCODE01",
+                video_url="https://www.youtube.com/watch?v=VID_RBAC",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer({"RBACCODE01": ClaimStatus.SUCCESS})
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            claim_service.sync_and_claim_from_youtube(actor=juan_actor)
+            self.assertEqual(fake_nm.calls, [("AAAA1111BBBB2222CCCC3333DDDD4444", "RBACCODE01")])
+
+            # Juan tampoco puede hacer catch-up sobre la cuenta del ADMIN
+            with self.assertRaises(AuthorizationError):
+                claim_service.catch_up_account_with_known_codes(
+                    "4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor
+                )
+
+            # 6. Verificar que el ADMIN tiene auditoría registrada
+            audits = auth_service.list_audit_logs(admin_actor)
+            self.assertGreaterEqual(len(audits), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
