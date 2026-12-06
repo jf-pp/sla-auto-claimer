@@ -36,12 +36,13 @@ env/
 .env.*
 !.env.example
 
-# Base de datos SQLite local (contiene tus PIDs e historial)
+# Base de datos SQLite local (contiene tus PIDs e historial) y clave JWT local
 data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.sqlite
 data/*.json
+data/.jwt_secret
 
 # ==========================================
 # Logs, Testing y Caché de Herramientas

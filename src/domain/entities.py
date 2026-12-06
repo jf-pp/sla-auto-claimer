@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 import re
-from typing import List, Optional, Set
+from typing import FrozenSet, List, Optional, Set
+from src.domain.rbac import AuthorizationError, Permission, ROLE_PERMISSIONS, Role
 
 
 class ClaimStatus(str, Enum):
@@ -34,6 +35,7 @@ class PlayerAccount:
     game_code: str = "sololv"
     is_active: bool = True
     notes: str = ""
+    owner_user_id: Optional[int] = 1
     id: Optional[int] = None
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
 
@@ -70,6 +72,7 @@ class AccountSummary:
     total_attempts: int = 0
     last_claimed_at: Optional[str] = None
     has_invalid_pid_alert: bool = False
+    pending_known_codes_count: int = 0
 
 
 @dataclass
@@ -107,4 +110,83 @@ class ClaimRecord:
     message: str = ""
     source_video_id: str = "MANUAL"
     claimed_at: str = field(default_factory=lambda: datetime.now().isoformat())
+    id: Optional[int] = None
+
+
+@dataclass
+class CodeSuggestion:
+    """Sugerencia de autocompletado basada en los códigos registrados en el historial local."""
+    coupon_code: str
+    primary_status: ClaimStatus
+    statuses: List[str] = field(default_factory=list)
+    account_pids: List[str] = field(default_factory=list)
+    reward_name: str = ""
+    last_claimed_at: Optional[str] = None
+    active_accounts_total: int = 0
+    active_accounts_pending: List[str] = field(default_factory=list)
+
+
+@dataclass
+class User:
+    """Entidad de dominio que representa un usuario del sistema con rol RBAC."""
+    username: str
+    password_hash: str
+    role: Role = Role.PLAYER
+    is_active: bool = True
+    id: Optional[int] = None
+    created_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+
+@dataclass
+class ActorContext:
+    """Contexto inmutable del usuario autenticado que ejecuta un caso de uso en la Capa de Aplicación."""
+    user_id: int
+    username: str
+    role: Role
+    permissions: FrozenSet[Permission] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        if not self.permissions:
+            self.permissions = ROLE_PERMISSIONS.get(self.role, frozenset())
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == Role.ADMIN
+
+    def has_permission(self, permission: Permission) -> bool:
+        return permission in self.permissions
+
+    def require_permission(self, permission: Permission) -> None:
+        if not self.has_permission(permission):
+            raise AuthorizationError(
+                f"Permiso denegado: el rol '{self.role.value}' no tiene '{permission.value}'."
+            )
+
+    def can_access_account(self, account: PlayerAccount) -> bool:
+        """Verifica propiedad de la cuenta (Ownership): ADMIN accede a todo; PLAYER solo a las suyas."""
+        if self.is_admin:
+            return True
+        return account.owner_user_id == self.user_id
+
+    @classmethod
+    def system_admin(cls, user_id: int = 1, username: str = "admin") -> "ActorContext":
+        """Fábrica de contexto ADMIN para CLI local o cuando SLA_AUTH_ENABLED=false."""
+        return cls(
+            user_id=user_id,
+            username=username,
+            role=Role.ADMIN,
+            permissions=ROLE_PERMISSIONS[Role.ADMIN],
+        )
+
+
+@dataclass
+class AuditEntry:
+    """Registro de auditoría para trazabilidad de acciones críticas y seguridad Anti-Ban."""
+    actor_user_id: int
+    actor_username: str
+    actor_role: str
+    action: str
+    target: str = ""
+    detail: str = ""
+    created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     id: Optional[int] = None

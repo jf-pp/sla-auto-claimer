@@ -6,12 +6,16 @@ from typing import Iterator, List, Optional
 from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import (
     AccountSummary,
+    AuditEntry,
     ClaimRecord,
     ClaimStatus,
+    CodeSuggestion,
     PlayerAccount,
+    User,
     VideoMetadata,
 )
 from src.domain.ports import IStorageRepository
+from src.domain.rbac import Role
 from src.domain.translations import ResponseTranslator
 
 
@@ -41,6 +45,26 @@ class SQLiteRepository(IStorageRepository):
         with self._get_conn() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'PLAYER',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor_user_id INTEGER NOT NULL,
+                    actor_username TEXT NOT NULL,
+                    actor_role TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target TEXT NOT NULL DEFAULT '',
+                    detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS accounts (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     pid TEXT UNIQUE NOT NULL,
@@ -49,6 +73,7 @@ class SQLiteRepository(IStorageRepository):
                     game_code TEXT NOT NULL DEFAULT 'sololv',
                     is_active INTEGER NOT NULL DEFAULT 1,
                     notes TEXT NOT NULL DEFAULT '',
+                    owner_user_id INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL
                 );
 
@@ -79,10 +104,12 @@ class SQLiteRepository(IStorageRepository):
                 CREATE INDEX IF NOT EXISTS idx_claim_code_status ON claim_history(coupon_code, status);
                 """
             )
-            # Migración automática no destructiva para bases de datos creadas antes del campo 'notes'
+            # Migraciones automáticas no destructivas en 'accounts'
             cols = [row["name"] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()]
             if "notes" not in cols:
                 conn.execute("ALTER TABLE accounts ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+            if "owner_user_id" not in cols:
+                conn.execute("ALTER TABLE accounts ADD COLUMN owner_user_id INTEGER NOT NULL DEFAULT 1")
 
             # Re-clasificar registros antiguos donde Netmarble devolvió "잘못된 쿠폰 번호입니다" (código inválido)
             # pero se habían guardado como ALREADY_USED por tener errorCode 24004
@@ -117,7 +144,19 @@ class SQLiteRepository(IStorageRepository):
                 )
 
     @staticmethod
+    def _row_to_user(row: sqlite3.Row) -> User:
+        return User(
+            id=row["id"],
+            username=row["username"],
+            password_hash=row["password_hash"],
+            role=Role(row["role"]),
+            is_active=bool(row["is_active"]),
+            created_at=row["created_at"],
+        )
+
+    @staticmethod
     def _row_to_account(row: sqlite3.Row) -> PlayerAccount:
+        keys = row.keys()
         return PlayerAccount(
             id=row["id"],
             pid=row["pid"],
@@ -125,18 +164,129 @@ class SQLiteRepository(IStorageRepository):
             lang_cd=row["lang_cd"],
             game_code=row["game_code"],
             is_active=bool(row["is_active"]),
-            notes=row["notes"] if "notes" in row.keys() and row["notes"] else "",
+            notes=row["notes"] if "notes" in keys and row["notes"] else "",
+            owner_user_id=int(row["owner_user_id"]) if "owner_user_id" in keys and row["owner_user_id"] is not None else 1,
             created_at=row["created_at"],
         )
 
+    # --- Gestión de Usuarios y Roles (RBAC) ---
+    def get_users(self) -> List[User]:
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT * FROM users ORDER BY id ASC").fetchall()
+            return [self._row_to_user(row) for row in rows]
+
+    def get_user_by_id(self, user_id: int) -> Optional[User]:
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def get_user_by_username(self, username: str) -> Optional[User]:
+        with self._get_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE LOWER(username) = LOWER(?)",
+                (username.strip(),),
+            ).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def create_user(self, user: User) -> User:
+        clean_username = user.username.strip()
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO users (username, password_hash, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_username,
+                    user.password_hash,
+                    user.role.value if isinstance(user.role, Role) else str(user.role),
+                    1 if user.is_active else 0,
+                    user.created_at,
+                ),
+            )
+            user.id = cur.lastrowid
+        return self.get_user_by_username(clean_username) or user
+
+    def update_user_role(self, user_id: int, role: Role) -> bool:
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE users SET role = ? WHERE id = ?",
+                (role.value if isinstance(role, Role) else str(role), int(user_id)),
+            )
+            return cur.rowcount > 0
+
+    def toggle_user(self, user_id: int, is_active: bool) -> bool:
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE users SET is_active = ? WHERE id = ?",
+                (1 if is_active else 0, int(user_id)),
+            )
+            return cur.rowcount > 0
+
+    def update_user_password(self, user_id: int, password_hash: str) -> bool:
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (password_hash, int(user_id)),
+            )
+            return cur.rowcount > 0
+
+    # --- Auditoría ---
+    def save_audit_entry(self, entry: AuditEntry) -> AuditEntry:
+        with self._get_conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO audit_logs (actor_user_id, actor_username, actor_role, action, target, detail, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(entry.actor_user_id),
+                    entry.actor_username,
+                    entry.actor_role,
+                    entry.action,
+                    entry.target,
+                    entry.detail,
+                    entry.created_at,
+                ),
+            )
+            entry.id = cur.lastrowid
+            return entry
+
+    def get_audit_logs(self, limit: int = 100) -> List[AuditEntry]:
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?",
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+            return [
+                AuditEntry(
+                    id=row["id"],
+                    actor_user_id=int(row["actor_user_id"]),
+                    actor_username=row["actor_username"],
+                    actor_role=row["actor_role"],
+                    action=row["action"],
+                    target=row["target"],
+                    detail=row["detail"],
+                    created_at=row["created_at"],
+                )
+                for row in rows
+            ]
+
     # --- Gestión de Cuentas ---
-    def get_accounts(self, only_active: bool = False) -> List[PlayerAccount]:
+    def get_accounts(self, only_active: bool = False, owner_user_id: Optional[int] = None) -> List[PlayerAccount]:
         query = "SELECT * FROM accounts"
+        conditions: List[str] = []
+        params: list = []
         if only_active:
-            query += " WHERE is_active = 1"
+            conditions.append("is_active = 1")
+        if owner_user_id is not None:
+            conditions.append("owner_user_id = ?")
+            params.append(int(owner_user_id))
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
         query += " ORDER BY id ASC"
         with self._get_conn() as conn:
-            rows = conn.execute(query).fetchall()
+            rows = conn.execute(query, tuple(params)).fetchall()
             return [self._row_to_account(row) for row in rows]
 
     def get_account_by_id(self, account_id: int) -> Optional[PlayerAccount]:
@@ -149,9 +299,11 @@ class SQLiteRepository(IStorageRepository):
             row = conn.execute("SELECT * FROM accounts WHERE pid = ?", (pid.strip().upper(),)).fetchone()
             return self._row_to_account(row) if row else None
 
-    def get_account_summaries(self) -> List[AccountSummary]:
-        """Devuelve todas las cuentas enriquecidas con sus estadísticas agregadas desde claim_history."""
-        query = """
+    def get_account_summaries(self, owner_user_id: Optional[int] = None) -> List[AccountSummary]:
+        """Devuelve las cuentas (filtradas opcionalmente por propietario) con estadísticas agregadas."""
+        where_clause = " WHERE a.owner_user_id = ?" if owner_user_id is not None else ""
+        params = (int(owner_user_id),) if owner_user_id is not None else ()
+        query = f"""
             SELECT
                 a.*,
                 COALESCE(SUM(CASE WHEN h.status = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS success_count,
@@ -162,14 +314,41 @@ class SQLiteRepository(IStorageRepository):
                 COALESCE(MAX(CASE WHEN h.status = 'INVALID_PID' THEN 1 ELSE 0 END), 0) AS has_invalid_pid_alert
             FROM accounts a
             LEFT JOIN claim_history h ON a.pid = h.account_pid
+            {where_clause}
             GROUP BY a.id
             ORDER BY a.id ASC
         """
         with self._get_conn() as conn:
-            rows = conn.execute(query).fetchall()
+            rows = conn.execute(query, params).fetchall()
             summaries: List[AccountSummary] = []
             for row in rows:
                 acc = self._row_to_account(row)
+                pending_row = conn.execute(
+                    """
+                    SELECT COUNT(DISTINCT coupon_code) AS cnt
+                    FROM claim_history
+                    WHERE status IN (?, ?)
+                      AND coupon_code NOT IN (
+                          SELECT DISTINCT coupon_code FROM claim_history
+                          WHERE status IN (?, ?)
+                      )
+                      AND coupon_code NOT IN (
+                          SELECT DISTINCT coupon_code FROM claim_history
+                          WHERE account_pid = ? AND status IN (?, ?, ?, ?)
+                      )
+                    """,
+                    (
+                        ClaimStatus.SUCCESS.value,
+                        ClaimStatus.ALREADY_USED.value,
+                        ClaimStatus.EXPIRED.value,
+                        ClaimStatus.INVALID.value,
+                        acc.pid,
+                        ClaimStatus.SUCCESS.value,
+                        ClaimStatus.ALREADY_USED.value,
+                        ClaimStatus.EXPIRED.value,
+                        ClaimStatus.INVALID.value,
+                    ),
+                ).fetchone()
                 summaries.append(
                     AccountSummary(
                         account=acc,
@@ -179,17 +358,19 @@ class SQLiteRepository(IStorageRepository):
                         total_attempts=int(row["total_attempts"] or 0),
                         last_claimed_at=row["last_claimed_at"],
                         has_invalid_pid_alert=bool(row["has_invalid_pid_alert"]),
+                        pending_known_codes_count=int(pending_row["cnt"] or 0) if pending_row else 0,
                     )
                 )
             return summaries
 
     def save_account(self, account: PlayerAccount) -> PlayerAccount:
         clean_pid = account.pid.strip().upper()
+        owner_id = int(account.owner_user_id) if account.owner_user_id is not None else 1
         with self._get_conn() as conn:
             conn.execute(
                 """
-                INSERT INTO accounts (pid, alias, lang_cd, game_code, is_active, notes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO accounts (pid, alias, lang_cd, game_code, is_active, notes, owner_user_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(pid) DO UPDATE SET
                     alias = excluded.alias,
                     lang_cd = excluded.lang_cd,
@@ -204,6 +385,7 @@ class SQLiteRepository(IStorageRepository):
                     account.game_code.strip(),
                     1 if account.is_active else 0,
                     (account.notes or "").strip(),
+                    owner_id,
                     account.created_at,
                 ),
             )
@@ -391,17 +573,60 @@ class SQLiteRepository(IStorageRepository):
             record.id = cur.lastrowid
             return record
 
-    def get_claim_history(self, account_pid: Optional[str] = None, limit: int = 100) -> List[ClaimRecord]:
-        query = "SELECT * FROM claim_history"
+    def get_claim_history(
+        self,
+        account_pid: Optional[str] = None,
+        limit: int = 100,
+        owner_user_id: Optional[int] = None,
+    ) -> List[ClaimRecord]:
+        return self.search_claim_history(
+            query=None,
+            account_pid=account_pid,
+            status=None,
+            limit=limit,
+            owner_user_id=owner_user_id,
+        )
+
+    def search_claim_history(
+        self,
+        query: Optional[str] = None,
+        account_pid: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+        owner_user_id: Optional[int] = None,
+    ) -> List[ClaimRecord]:
+        sql = "SELECT * FROM claim_history"
+        conditions: List[str] = []
         params: list = []
-        if account_pid:
-            query += " WHERE account_pid = ?"
+
+        if owner_user_id is not None:
+            conditions.append("account_pid IN (SELECT pid FROM accounts WHERE owner_user_id = ?)")
+            params.append(int(owner_user_id))
+
+        if account_pid and account_pid.strip():
+            conditions.append("account_pid = ?")
             params.append(account_pid.strip().upper())
-        query += " ORDER BY id DESC LIMIT ?"
-        params.append(limit)
+
+        if status and status.strip():
+            conditions.append("status = ?")
+            params.append(status.strip().upper())
+
+        clean_q = (query or "").strip()
+        if clean_q:
+            like_val = f"%{clean_q.upper()}%"
+            conditions.append(
+                "(UPPER(coupon_code) LIKE ? OR UPPER(reward_name) LIKE ? OR UPPER(message) LIKE ? OR UPPER(source_video_id) LIKE ?)"
+            )
+            params.extend([like_val, like_val, like_val, like_val])
+
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 500)))
 
         with self._get_conn() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return [
                 ClaimRecord(
                     id=row["id"],
@@ -415,3 +640,142 @@ class SQLiteRepository(IStorageRepository):
                 )
                 for row in rows
             ]
+
+    def suggest_codes(
+        self,
+        query: str = "",
+        account_pid: Optional[str] = None,
+        limit: int = 10,
+        owner_user_id: Optional[int] = None,
+    ) -> List[CodeSuggestion]:
+        clean_q = (query or "").strip().upper()
+        safe_limit = max(1, min(int(limit), 30))
+
+        sql = """
+            SELECT coupon_code, status, account_pid, reward_name, claimed_at
+            FROM claim_history
+        """
+        conditions: List[str] = []
+        params: list = []
+
+        if owner_user_id is not None:
+            conditions.append("account_pid IN (SELECT pid FROM accounts WHERE owner_user_id = ?)")
+            params.append(int(owner_user_id))
+
+        if account_pid and account_pid.strip():
+            conditions.append("account_pid = ?")
+            params.append(account_pid.strip().upper())
+
+        if clean_q:
+            conditions.append("UPPER(coupon_code) LIKE ?")
+            params.append(f"%{clean_q}%")
+
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        sql += " ORDER BY claimed_at DESC, id DESC"
+
+        status_priority = {
+            ClaimStatus.SUCCESS.value: 0,
+            ClaimStatus.ALREADY_USED.value: 1,
+            ClaimStatus.EXPIRED.value: 2,
+            ClaimStatus.INVALID.value: 3,
+            ClaimStatus.INVALID_PID.value: 4,
+            ClaimStatus.RATE_LIMITED.value: 5,
+            ClaimStatus.ERROR.value: 6,
+            ClaimStatus.SKIPPED_LOCAL.value: 7,
+        }
+
+        grouped: dict = {}
+        with self._get_conn() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            for row in rows:
+                code = row["coupon_code"]
+                st = row["status"]
+                pid = row["account_pid"]
+                reward = ResponseTranslator.translate_reward(row["reward_name"] or "")
+                claimed_at = row["claimed_at"]
+
+                if code not in grouped:
+                    grouped[code] = {
+                        "coupon_code": code,
+                        "statuses": [],
+                        "account_pids": [],
+                        "reward_name": reward,
+                        "last_claimed_at": claimed_at,
+                    }
+                entry = grouped[code]
+                if st not in entry["statuses"]:
+                    entry["statuses"].append(st)
+                if pid not in entry["account_pids"]:
+                    entry["account_pids"].append(pid)
+                if not entry["reward_name"] and reward:
+                    entry["reward_name"] = reward
+                if claimed_at and (not entry["last_claimed_at"] or claimed_at > entry["last_claimed_at"]):
+                    entry["last_claimed_at"] = claimed_at
+
+        suggestions: List[CodeSuggestion] = []
+        for entry in grouped.values():
+            best_status_str = min(
+                entry["statuses"],
+                key=lambda s: status_priority.get(s, 99),
+            )
+            suggestions.append(
+                CodeSuggestion(
+                    coupon_code=entry["coupon_code"],
+                    primary_status=ClaimStatus(best_status_str),
+                    statuses=entry["statuses"],
+                    account_pids=entry["account_pids"],
+                    reward_name=entry["reward_name"],
+                    last_claimed_at=entry["last_claimed_at"],
+                )
+            )
+
+        # Priorizar coincidencia exacta -> prefijo -> alfabético (o más reciente si la búsqueda está vacía)
+        if not clean_q:
+            suggestions.sort(key=lambda s: s.last_claimed_at or "", reverse=True)
+        else:
+            suggestions.sort(
+                key=lambda s: (
+                    0 if s.coupon_code == clean_q else (1 if s.coupon_code.startswith(clean_q) else 2),
+                    s.coupon_code,
+                )
+            )
+
+        return suggestions[:safe_limit]
+
+    def get_pending_known_codes_for_account(self, account_pid: str) -> List[str]:
+        """Devuelve códigos activos conocidos (SUCCESS o ALREADY_USED en otras cuentas,
+        no expirados ni inválidos) que esta cuenta específica todavía no ha intentado.
+        """
+        clean_pid = account_pid.strip().upper()
+        sql = """
+            SELECT coupon_code
+            FROM claim_history
+            WHERE status IN (?, ?)
+              AND coupon_code NOT IN (
+                  SELECT DISTINCT coupon_code FROM claim_history
+                  WHERE status IN (?, ?)
+              )
+              AND coupon_code NOT IN (
+                  SELECT DISTINCT coupon_code FROM claim_history
+                  WHERE account_pid = ? AND status IN (?, ?, ?, ?)
+              )
+            GROUP BY coupon_code
+            ORDER BY MAX(claimed_at) DESC, MAX(id) DESC
+        """
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                sql,
+                (
+                    ClaimStatus.SUCCESS.value,
+                    ClaimStatus.ALREADY_USED.value,
+                    ClaimStatus.EXPIRED.value,
+                    ClaimStatus.INVALID.value,
+                    clean_pid,
+                    ClaimStatus.SUCCESS.value,
+                    ClaimStatus.ALREADY_USED.value,
+                    ClaimStatus.EXPIRED.value,
+                    ClaimStatus.INVALID.value,
+                ),
+            ).fetchall()
+            return [row["coupon_code"] for row in rows]

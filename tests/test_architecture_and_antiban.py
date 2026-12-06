@@ -405,6 +405,240 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             self.assertEqual(recent_after[1]["pending_codes_count"], 0)
             self.assertTrue(recent_after[1]["is_processed"])
 
+    def test_history_search_and_autocomplete_suggestions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_search.db")
+            repo = SQLiteRepository(db_path=db_path)
+            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            video = VideoMetadata(
+                video_id="VID_SEARCH",
+                title="Códigos SLA",
+                published_at="2026-12-05",
+                description="Códigos:\n- HUNT3RGU1DE\n- WITHYOUHUNTERS\n- NOVUDCOUP\n- EXPIREDCODE1",
+                video_url="https://www.youtube.com/watch?v=VID_SEARCH",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "HUNT3RGU1DE": ClaimStatus.SUCCESS,
+                    "WITHYOUHUNTERS": ClaimStatus.ALREADY_USED,
+                    "NOVUDCOUP": ClaimStatus.SUCCESS,
+                    "EXPIREDCODE1": ClaimStatus.EXPIRED,
+                }
+            )
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+            claim_service.sync_and_claim_from_youtube()
+
+            # 1. Búsqueda parcial insensible a mayúsculas/minúsculas
+            hunt_results = claim_service.search_history(query="hunt")
+            self.assertEqual(len(hunt_results), 2)
+            found_codes = {r.coupon_code for r in hunt_results}
+            self.assertEqual(found_codes, {"HUNT3RGU1DE", "WITHYOUHUNTERS"})
+
+            # 2. Filtro combinado por estado
+            success_hunt = claim_service.search_history(query="hunt", status="SUCCESS")
+            self.assertEqual([r.coupon_code for r in success_hunt], ["HUNT3RGU1DE"])
+
+            # 3. Código nuevo que no existe en historial -> lista vacía
+            self.assertEqual(claim_service.search_history(query="BRANDNEWCODE99"), [])
+
+            # 4. Sugerencias de autocompletado: prefijo ('HUNT3RGU1DE') debe ir antes que subcadena ('WITHYOUHUNTERS')
+            suggestions = claim_service.suggest_codes(query="hunt")
+            self.assertEqual(len(suggestions), 2)
+            self.assertEqual(suggestions[0].coupon_code, "HUNT3RGU1DE")
+            self.assertEqual(suggestions[0].primary_status, ClaimStatus.SUCCESS)
+            self.assertEqual(suggestions[1].coupon_code, "WITHYOUHUNTERS")
+            self.assertEqual(suggestions[1].primary_status, ClaimStatus.ALREADY_USED)
+
+            # 5. Dashboard filtrado conserva estadísticas globales reales pero filtra la tabla de historial
+            summary = claim_service.get_dashboard_summary(search_query="NOVUD")
+            self.assertEqual(summary["stats"]["total_claims"], 4)
+            self.assertEqual(summary["stats"]["success_count"], 2)
+            self.assertEqual([h.coupon_code for h in summary["history"]], ["NOVUDCOUP"])
+
+    def test_multi_account_catchup_and_pending_suggestions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_catchup.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 1. Cuenta Principal reclama 3 códigos (2 activos, 1 expirado)
+            video = VideoMetadata(
+                video_id="VID_CATCH",
+                title="Códigos",
+                published_at="2026-12-05",
+                description="Códigos:\n- ACTIVE01\n- ACTIVE02\n- DEADCODE3",
+                video_url="https://www.youtube.com/watch?v=VID_CATCH",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "ACTIVE01": ClaimStatus.SUCCESS,
+                    "ACTIVE02": ClaimStatus.ALREADY_USED,
+                    "DEADCODE3": ClaimStatus.EXPIRED,
+                }
+            )
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+            claim_service.sync_and_claim_from_youtube()
+            fake_nm.calls.clear()
+
+            # 2. Se agrega una nueva Cuenta B
+            acc_b = acc_service.upsert_account(
+                pid="1111AAAA2222BBBB3333CCCC4444DDDD",
+                alias="Cuenta B",
+                is_active=True,
+            )
+
+            # Verificar que AccountSummary detecta exactamente 2 códigos pendientes para Cuenta B (excluye DEADCODE3)
+            summaries = {s.account.pid: s for s in acc_service.list_account_summaries()}
+            self.assertEqual(summaries["4406E06539DD4EB1B8764B08A675A43F"].pending_known_codes_count, 0)
+            self.assertEqual(summaries[acc_b.pid].pending_known_codes_count, 2)
+
+            # Verificar que suggest_codes informa en qué cuenta activa sigue pendiente cada código
+            sug_active = claim_service.suggest_codes(query="ACTIVE01")
+            self.assertEqual(sug_active[0].active_accounts_total, 2)
+            self.assertEqual(sug_active[0].active_accounts_pending, ["Cuenta B"])
+
+            sug_dead = claim_service.suggest_codes(query="DEADCODE3")
+            self.assertEqual(sug_dead[0].active_accounts_pending, [])
+
+            # 3. Ejecutar "Poner al día" solo para Cuenta B
+            report = claim_service.catch_up_account_with_known_codes(acc_b.pid)
+            self.assertEqual(set(report.extracted_codes), {"ACTIVE01", "ACTIVE02"})
+            self.assertEqual(len(fake_nm.calls), 2)
+            self.assertTrue(all(pid == acc_b.pid for pid, _ in fake_nm.calls))
+            self.assertNotIn((acc_b.pid, "DEADCODE3"), fake_nm.calls)
+
+            # 4. Después de poner al día, Cuenta B tiene 0 pendientes y suggest_codes ya no lista pendientes
+            summaries_after = {s.account.pid: s for s in acc_service.list_account_summaries()}
+            self.assertEqual(summaries_after[acc_b.pid].pending_known_codes_count, 0)
+            sug_after = claim_service.suggest_codes(query="ACTIVE01")
+            self.assertEqual(sug_after[0].active_accounts_pending, [])
+
+    def test_rbac_admin_player_auth_and_ownership_isolation(self):
+        from src.application.auth_service import AuthService
+        from src.domain.rbac import AuthenticationError, AuthorizationError, Role
+        from src.infrastructure.security.jwt_provider import HmacJwtProvider
+        from src.infrastructure.security.password_hasher import PBKDF2PasswordHasher
+
+        # 1. Validar Hasher PBKDF2 y JWT HS256 (100% stdlib)
+        hasher = PBKDF2PasswordHasher(iterations=10_000)
+        h1 = hasher.hash_password("mi_clave_secreta")
+        h2 = hasher.hash_password("mi_clave_secreta")
+        self.assertNotEqual(h1, h2)  # Sal aleatoria distinta cada vez
+        self.assertTrue(hasher.verify_password("mi_clave_secreta", h1))
+        self.assertFalse(hasher.verify_password("clave_incorrecta", h1))
+
+        jwt_provider = HmacJwtProvider(secret_key="super_secret_test_key_for_hs256")
+        tok = jwt_provider.create_token({"sub": "1", "role": "ADMIN"}, ttl_seconds=120)
+        decoded = jwt_provider.verify_token(tok)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(decoded["sub"], "1")
+        # Token alterado debe ser rechazado
+        self.assertIsNone(jwt_provider.verify_token(tok[:-3] + "XYZ"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_rbac.db")
+            repo = SQLiteRepository(db_path=db_path)
+            auth_service = AuthService(
+                repo=repo,
+                password_hasher=hasher,
+                token_provider=jwt_provider,
+                default_admin_username="admin",
+                default_admin_password="admin_password_123",
+            )
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 2. Login del ADMIN y creación de un usuario PLAYER ('juan')
+            with self.assertRaises(AuthenticationError):
+                auth_service.login("admin", "mal_password")
+
+            admin_login = auth_service.login("admin", "admin_password_123")
+            admin_actor = auth_service.resolve_actor_from_token(admin_login["token"])
+            assert admin_actor is not None
+            self.assertEqual(admin_actor.role, Role.ADMIN)
+
+            juan_info = auth_service.create_user(admin_actor, "juan", "juan_pass_123", "PLAYER")
+            self.assertEqual(juan_info["role"], "PLAYER")
+
+            juan_login = auth_service.login("juan", "juan_pass_123")
+            juan_actor = auth_service.resolve_actor_from_token(juan_login["token"])
+            assert juan_actor is not None
+            self.assertEqual(juan_actor.role, Role.PLAYER)
+
+            # 3. PLAYER NO puede gestionar usuarios ni leer auditoría
+            with self.assertRaises(AuthorizationError):
+                auth_service.list_users(juan_actor)
+            with self.assertRaises(AuthorizationError):
+                auth_service.list_audit_logs(juan_actor)
+
+            # 4. Aislamiento estricto por propietario (Ownership):
+            # Juan agrega su propio PID y NO ve el PID del ADMIN
+            juan_acc = acc_service.upsert_account(
+                pid="AAAA1111BBBB2222CCCC3333DDDD4444",
+                alias="Cuenta de Juan",
+                actor=juan_actor,
+            )
+            self.assertEqual(juan_acc.owner_user_id, juan_actor.user_id)
+
+            juan_visible = acc_service.list_accounts(actor=juan_actor)
+            self.assertEqual([a.pid for a in juan_visible], ["AAAA1111BBBB2222CCCC3333DDDD4444"])
+
+            admin_visible = acc_service.list_accounts(actor=admin_actor)
+            self.assertEqual(len(admin_visible), 2)
+
+            # Juan NO puede editar, pausar, borrar ni sobrescribir la cuenta del ADMIN
+            with self.assertRaises(AuthorizationError):
+                acc_service.upsert_account(pid="4406E06539DD4EB1B8764B08A675A43F", alias="Robada", actor=juan_actor)
+            with self.assertRaises(AuthorizationError):
+                acc_service.set_account_active("4406E06539DD4EB1B8764B08A675A43F", False, actor=juan_actor)
+            with self.assertRaises(AuthorizationError):
+                acc_service.remove_account("4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor)
+
+            # 5. Al ejecutar canjes como PLAYER, SOLO se canjea en la cuenta de Juan (0 peticiones a la del ADMIN)
+            video = VideoMetadata(
+                video_id="VID_RBAC",
+                title="Códigos",
+                published_at="2026-12-05",
+                description="Códigos:\n- RBACCODE01",
+                video_url="https://www.youtube.com/watch?v=VID_RBAC",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer({"RBACCODE01": ClaimStatus.SUCCESS})
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+
+            claim_service.sync_and_claim_from_youtube(actor=juan_actor)
+            self.assertEqual(fake_nm.calls, [("AAAA1111BBBB2222CCCC3333DDDD4444", "RBACCODE01")])
+
+            # Juan tampoco puede hacer catch-up sobre la cuenta del ADMIN
+            with self.assertRaises(AuthorizationError):
+                claim_service.catch_up_account_with_known_codes(
+                    "4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor
+                )
+
+            # 6. Verificar que el ADMIN tiene auditoría registrada
+            audits = auth_service.list_audit_logs(admin_actor)
+            self.assertGreaterEqual(len(audits), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
