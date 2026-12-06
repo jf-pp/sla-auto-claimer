@@ -8,6 +8,7 @@ from src.domain.entities import (
     AccountSummary,
     ClaimRecord,
     ClaimStatus,
+    CodeSuggestion,
     PlayerAccount,
     VideoMetadata,
 )
@@ -392,16 +393,43 @@ class SQLiteRepository(IStorageRepository):
             return record
 
     def get_claim_history(self, account_pid: Optional[str] = None, limit: int = 100) -> List[ClaimRecord]:
-        query = "SELECT * FROM claim_history"
+        return self.search_claim_history(query=None, account_pid=account_pid, status=None, limit=limit)
+
+    def search_claim_history(
+        self,
+        query: Optional[str] = None,
+        account_pid: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[ClaimRecord]:
+        sql = "SELECT * FROM claim_history"
+        conditions: List[str] = []
         params: list = []
-        if account_pid:
-            query += " WHERE account_pid = ?"
+
+        if account_pid and account_pid.strip():
+            conditions.append("account_pid = ?")
             params.append(account_pid.strip().upper())
-        query += " ORDER BY id DESC LIMIT ?"
-        params.append(limit)
+
+        if status and status.strip():
+            conditions.append("status = ?")
+            params.append(status.strip().upper())
+
+        clean_q = (query or "").strip()
+        if clean_q:
+            like_val = f"%{clean_q.upper()}%"
+            conditions.append(
+                "(UPPER(coupon_code) LIKE ? OR UPPER(reward_name) LIKE ? OR UPPER(message) LIKE ? OR UPPER(source_video_id) LIKE ?)"
+            )
+            params.extend([like_val, like_val, like_val, like_val])
+
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 500)))
 
         with self._get_conn() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return [
                 ClaimRecord(
                     id=row["id"],
@@ -415,3 +443,100 @@ class SQLiteRepository(IStorageRepository):
                 )
                 for row in rows
             ]
+
+    def suggest_codes(
+        self,
+        query: str = "",
+        account_pid: Optional[str] = None,
+        limit: int = 10,
+    ) -> List[CodeSuggestion]:
+        clean_q = (query or "").strip().upper()
+        safe_limit = max(1, min(int(limit), 30))
+
+        sql = """
+            SELECT coupon_code, status, account_pid, reward_name, claimed_at
+            FROM claim_history
+        """
+        conditions: List[str] = []
+        params: list = []
+
+        if account_pid and account_pid.strip():
+            conditions.append("account_pid = ?")
+            params.append(account_pid.strip().upper())
+
+        if clean_q:
+            conditions.append("UPPER(coupon_code) LIKE ?")
+            params.append(f"%{clean_q}%")
+
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        sql += " ORDER BY claimed_at DESC, id DESC"
+
+        status_priority = {
+            ClaimStatus.SUCCESS.value: 0,
+            ClaimStatus.ALREADY_USED.value: 1,
+            ClaimStatus.EXPIRED.value: 2,
+            ClaimStatus.INVALID.value: 3,
+            ClaimStatus.INVALID_PID.value: 4,
+            ClaimStatus.RATE_LIMITED.value: 5,
+            ClaimStatus.ERROR.value: 6,
+            ClaimStatus.SKIPPED_LOCAL.value: 7,
+        }
+
+        grouped: dict = {}
+        with self._get_conn() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            for row in rows:
+                code = row["coupon_code"]
+                st = row["status"]
+                pid = row["account_pid"]
+                reward = ResponseTranslator.translate_reward(row["reward_name"] or "")
+                claimed_at = row["claimed_at"]
+
+                if code not in grouped:
+                    grouped[code] = {
+                        "coupon_code": code,
+                        "statuses": [],
+                        "account_pids": [],
+                        "reward_name": reward,
+                        "last_claimed_at": claimed_at,
+                    }
+                entry = grouped[code]
+                if st not in entry["statuses"]:
+                    entry["statuses"].append(st)
+                if pid not in entry["account_pids"]:
+                    entry["account_pids"].append(pid)
+                if not entry["reward_name"] and reward:
+                    entry["reward_name"] = reward
+                if claimed_at and (not entry["last_claimed_at"] or claimed_at > entry["last_claimed_at"]):
+                    entry["last_claimed_at"] = claimed_at
+
+        suggestions: List[CodeSuggestion] = []
+        for entry in grouped.values():
+            best_status_str = min(
+                entry["statuses"],
+                key=lambda s: status_priority.get(s, 99),
+            )
+            suggestions.append(
+                CodeSuggestion(
+                    coupon_code=entry["coupon_code"],
+                    primary_status=ClaimStatus(best_status_str),
+                    statuses=entry["statuses"],
+                    account_pids=entry["account_pids"],
+                    reward_name=entry["reward_name"],
+                    last_claimed_at=entry["last_claimed_at"],
+                )
+            )
+
+        # Priorizar coincidencia exacta -> prefijo -> alfabético (o más reciente si la búsqueda está vacía)
+        if not clean_q:
+            suggestions.sort(key=lambda s: s.last_claimed_at or "", reverse=True)
+        else:
+            suggestions.sort(
+                key=lambda s: (
+                    0 if s.coupon_code == clean_q else (1 if s.coupon_code.startswith(clean_q) else 2),
+                    s.coupon_code,
+                )
+            )
+
+        return suggestions[:safe_limit]
