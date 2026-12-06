@@ -1,5 +1,6 @@
 from typing import List, Optional
 from src.application.account_service import AccountService
+from src.application.auth_service import AuthService
 from src.application.claim_service import AutoClaimService
 
 
@@ -160,3 +161,39 @@ def run_cli_account_catchup(claim_service: AutoClaimService, pid: str) -> None:
     print(f"  Códigos pendientes : {', '.join(report.extracted_codes) or 'Ninguno'}")
     print(f"  Canjes ejecutados  : {len(report.claims_executed)}")
     print("=" * 72)
+
+
+def run_cli_user_list(auth_service: AuthService) -> None:
+    """Lista todos los usuarios y sus roles RBAC desde la consola."""
+    actor = auth_service.get_default_local_admin_actor()
+    users = auth_service.list_users(actor)
+    print("=" * 72)
+    print("  USUARIOS Y ROLES (RBAC: ADMIN / PLAYER)")
+    print("=" * 72)
+    for u in users:
+        state = "ACTIVO  " if u["is_active"] else "INACTIVO"
+        print(f"  #{u['id']:2d} [{state}] {u['username']:20s} | Rol: {u['role']:6s} | Creado: {u['created_at'][:19]}")
+    print("=" * 72)
+
+
+def run_cli_user_add(auth_service: AuthService, username: str, password: str, role: str = "PLAYER") -> None:
+    actor = auth_service.get_default_local_admin_actor()
+    try:
+        created = auth_service.create_user(actor, username=username, password=password, role=role)
+        print(f"✓ Usuario creado: #{created['id']} '{created['username']}' con rol {created['role']}")
+    except Exception as exc:
+        print(f"✗ Error al crear usuario: {exc}")
+
+
+def run_cli_user_role(auth_service: AuthService, username: str, new_role: str) -> None:
+    actor = auth_service.get_default_local_admin_actor()
+    users = auth_service.list_users(actor)
+    target = next((u for u in users if u["username"].lower() == username.strip().lower()), None)
+    if not target:
+        print(f"✗ Usuario '{username}' no encontrado.")
+        return
+    try:
+        updated = auth_service.update_user_role(actor, target["id"], new_role)
+        print(f"✓ Rol actualizado: '{updated['username']}' ahora es {updated['role']}.")
+    except Exception as exc:
+        print(f"✗ Error al cambiar rol: {exc}")

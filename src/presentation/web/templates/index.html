@@ -38,7 +38,61 @@
   </style>
 </head>
 <body class="min-h-screen p-4 md:p-8">
-  <div class="max-w-7xl mx-auto space-y-6">
+
+  <!-- PANTALLA DE INICIO DE SESIÓN (Solo visible cuando SLA_AUTH_ENABLED=true) -->
+  <div id="loginOverlay" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-md">
+    <div class="glass-card rounded-2xl p-8 w-full max-w-md space-y-6 border-violet-500/50">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-violet-600 to-sky-500 flex items-center justify-center shadow-lg shadow-violet-600/30 font-bold text-2xl">
+          SLA
+        </div>
+        <h2 class="text-xl font-bold text-white">Solo Leveling: ARISE — Acceso</h2>
+        <p class="text-xs text-slate-400">Inicia sesión con tu cuenta (<span class="text-violet-300">ADMIN</span> o <span class="text-sky-300">PLAYER</span>)</p>
+      </div>
+      <form onsubmit="submitLogin(event)" class="space-y-4">
+        <div>
+          <label class="text-xs text-slate-300">Usuario</label>
+          <input id="loginUsername" type="text" required autocomplete="username" placeholder="Ej: admin"
+            class="w-full mt-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full mt-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+        </div>
+        <p id="loginErrorMsg" class="hidden text-xs text-rose-400 bg-rose-950/60 border border-rose-500/40 rounded-lg px-3 py-2"></p>
+        <button id="btnLoginSubmit" type="submit"
+          class="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
+          🔐 Iniciar Sesión
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CAMBIAR CONTRASEÑA -->
+  <div id="changePasswordModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass-card rounded-2xl p-6 w-full max-w-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-white">🔑 Cambiar mi Contraseña</h3>
+        <button type="button" onclick="closePasswordModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <form onsubmit="submitChangePassword(event)" class="space-y-3">
+        <div>
+          <label class="text-xs text-slate-400">Contraseña actual</label>
+          <input id="pwCurrent" type="password" required class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-400">Nueva contraseña (mín. 6 caracteres)</label>
+          <input id="pwNew" type="password" required minlength="6" class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <button type="submit" class="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">
+          Guardar nueva contraseña
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appMainContainer" class="max-w-7xl mx-auto space-y-6">
 
     <!-- ENCABEZADO -->
     <header class="glass-card rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -47,11 +101,12 @@
           SLA
         </div>
         <div>
-          <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
             <h1 class="text-2xl font-bold tracking-wide text-white">Solo Leveling: ARISE — Auto-Claimer</h1>
             <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               Escudo Anti-Ban Activo
             </span>
+            <span id="userRoleBadge" class="hidden px-2.5 py-0.5 text-xs font-semibold rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40"></span>
           </div>
           <p class="text-sm text-slate-400 mt-0.5">
             Arquitectura por Capas • Fuente: <a href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="text-sky-400 hover:underline">@NomidorLeveling</a> • Portal: <a href="https://coupon.netmarble.com/sololv" target="_blank" class="text-violet-400 hover:underline">coupon.netmarble.com/sololv</a>
@@ -59,12 +114,18 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2.5">
         <button id="btnLoadVideosHeader" onclick="loadChannelVideos(true)" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
           📋 Elegir Video del Canal
         </button>
         <button id="btnSyncClaim" onclick="triggerSync(false)" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
           ⚡ Buscar y Reclamar Códigos Nuevos
+        </button>
+        <button id="btnOpenPasswordModal" onclick="openPasswordModal()" class="hidden px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium" title="Cambiar contraseña">
+          🔑
+        </button>
+        <button id="btnLogout" onclick="logoutSession()" class="hidden px-3 py-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-700/60 text-xs font-semibold">
+          Salir
         </button>
       </div>
     </header>
@@ -329,8 +390,8 @@
           </form>
         </div>
 
-        <!-- PROGRAMADOR AUTOMÁTICO -->
-        <div class="glass-card rounded-2xl p-6 space-y-4">
+        <!-- PROGRAMADOR AUTOMÁTICO (Solo ADMIN con scheduler:manage) -->
+        <div id="schedulerCard" class="glass-card rounded-2xl p-6 space-y-4">
           <div class="flex items-center justify-between">
             <div>
               <h2 class="text-lg font-bold text-white">⏱️ Auto-Scheduler</h2>
@@ -440,9 +501,61 @@
       </div>
     </section>
 
+    <!-- PANEL DE ADMINISTRACIÓN: USUARIOS, ROLES (RBAC) Y AUDITORÍA (Solo ADMIN) -->
+    <section id="adminUsersSection" class="hidden glass-card rounded-2xl p-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-bold text-white">👥 Administración de Usuarios, Roles (RBAC) y Auditoría</h2>
+          <p class="text-xs text-slate-400">
+            Solo visible para <span class="text-violet-300 font-semibold">ADMIN</span>. Cada usuario <span class="text-sky-300 font-semibold">PLAYER</span> solo puede ver y gestionar sus propios PIDs e historial.
+          </p>
+        </div>
+        <button onclick="loadAdminUsersAndAudit()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">
+          ↻ Actualizar usuarios y auditoría
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Lista y creación de usuarios -->
+        <div class="space-y-4">
+          <div id="adminUsersList" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+
+          <form onsubmit="createNewUser(event)" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-violet-300">➕ Crear Nuevo Usuario</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="newUserName" type="text" required placeholder="Usuario (ej. juan)"
+                class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <input id="newUserPass" type="password" required minlength="6" placeholder="Contraseña (mín. 6)"
+                class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <select id="newUserRole" class="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white">
+                <option value="PLAYER">PLAYER (Solo lo suyo)</option>
+                <option value="ADMIN">ADMIN (Control total)</option>
+              </select>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">
+              Crear Usuario
+            </button>
+          </form>
+        </div>
+
+        <!-- Registro de Auditoría -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-sky-300">📋 Auditoría de Acciones Recientes</h3>
+          <div id="adminAuditList" class="max-h-72 overflow-y-auto rounded-xl bg-black/50 border border-slate-800 divide-y divide-slate-800/70 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <script>
+    let authState = {
+      enabled: false,
+      authenticated: false,
+      user: null,
+      permissions: new Set(),
+    };
+    let dashboardPollTimer = null;
     let currentHistoryFilterPid = null;
     let currentHistorySearchQuery = '';
     let currentHistoryStatusFilter = '';
@@ -740,6 +853,7 @@
     }
 
     async function fetchDashboard() {
+      if (authState.enabled && !authState.authenticated) return;
       try {
         const params = new URLSearchParams();
         if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
@@ -748,6 +862,11 @@
         const qs = params.toString();
         const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard';
         const res = await fetch(url);
+        if (res.status === 401) {
+          authState.authenticated = false;
+          applyAuthVisibility();
+          return;
+        }
         if (!res.ok) return;
         const data = await res.json();
 
@@ -1394,8 +1513,253 @@
       fetchDashboard();
     }
 
-    fetchDashboard();
-    setInterval(fetchDashboard, 2500);
+    function hasPermission(perm) {
+      return authState.permissions.has(perm);
+    }
+
+    function applyAuthVisibility() {
+      const overlay = document.getElementById('loginOverlay');
+      const mainContainer = document.getElementById('appMainContainer');
+      const roleBadge = document.getElementById('userRoleBadge');
+      const btnLogout = document.getElementById('btnLogout');
+      const btnPw = document.getElementById('btnOpenPasswordModal');
+      const schedulerCard = document.getElementById('schedulerCard');
+      const adminSection = document.getElementById('adminUsersSection');
+
+      if (authState.enabled && !authState.authenticated) {
+        overlay.classList.remove('hidden');
+        mainContainer.classList.add('opacity-20', 'pointer-events-none');
+        return;
+      }
+
+      overlay.classList.add('hidden');
+      mainContainer.classList.remove('opacity-20', 'pointer-events-none');
+
+      if (authState.user) {
+        const icon = authState.user.role === 'ADMIN' ? '👑' : '🗡️';
+        roleBadge.textContent = `${icon} ${authState.user.username} (${authState.user.role})`;
+        roleBadge.className = authState.user.role === 'ADMIN'
+          ? 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40'
+          : 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/40';
+        roleBadge.classList.remove('hidden');
+      }
+
+      if (authState.enabled && authState.authenticated) {
+        btnLogout.classList.remove('hidden');
+        btnPw.classList.remove('hidden');
+      } else {
+        btnLogout.classList.add('hidden');
+        btnPw.classList.add('hidden');
+      }
+
+      // Mostrar/ocultar bloques según permisos RBAC
+      if (hasPermission('scheduler:manage')) {
+        schedulerCard.classList.remove('hidden');
+      } else {
+        schedulerCard.classList.add('hidden');
+      }
+
+      if (hasPermission('users:manage')) {
+        adminSection.classList.remove('hidden');
+        loadAdminUsersAndAudit();
+      } else {
+        adminSection.classList.add('hidden');
+      }
+    }
+
+    async function initAuthAndDashboard() {
+      try {
+        const res = await fetch('/api/auth/me');
+        if (res.ok) {
+          const me = await res.json();
+          authState.enabled = Boolean(me.auth_enabled);
+          authState.authenticated = Boolean(me.authenticated);
+          authState.user = me.user;
+          authState.permissions = new Set(me.permissions || []);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+
+      applyAuthVisibility();
+      if (!authState.enabled || authState.authenticated) {
+        await fetchDashboard();
+      }
+      if (!dashboardPollTimer) {
+        dashboardPollTimer = setInterval(fetchDashboard, 2500);
+      }
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const username = document.getElementById('loginUsername').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginErrorMsg');
+      errEl.classList.add('hidden');
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        errEl.textContent = err.detail || 'Credenciales inválidas.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const data = await res.json();
+      authState.authenticated = true;
+      authState.user = data.user;
+      authState.permissions = new Set(data.permissions || []);
+      document.getElementById('loginPassword').value = '';
+      applyAuthVisibility();
+      fetchDashboard();
+    }
+
+    async function logoutSession() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      authState.authenticated = false;
+      authState.user = null;
+      authState.permissions = new Set();
+      selectedVideo = null;
+      currentHistoryFilterPid = null;
+      applyAuthVisibility();
+    }
+
+    function openPasswordModal() {
+      document.getElementById('changePasswordModal').classList.remove('hidden');
+    }
+
+    function closePasswordModal() {
+      document.getElementById('changePasswordModal').classList.add('hidden');
+      document.getElementById('pwCurrent').value = '';
+      document.getElementById('pwNew').value = '';
+    }
+
+    async function submitChangePassword(e) {
+      e.preventDefault();
+      const current_password = document.getElementById('pwCurrent').value;
+      const new_password = document.getElementById('pwNew').value;
+      const res = await fetch('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password, new_password }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message || 'Contraseña actualizada.');
+        closePasswordModal();
+      } else {
+        alert(data.detail || 'Error al cambiar contraseña.');
+      }
+    }
+
+    async function loadAdminUsersAndAudit() {
+      if (!hasPermission('users:manage')) return;
+      try {
+        const [uRes, aRes] = await Promise.all([fetch('/api/users'), fetch('/api/audit?limit=30')]);
+        if (uRes.ok) {
+          const users = await uRes.json();
+          const container = document.getElementById('adminUsersList');
+          container.innerHTML = users.map(u => {
+            const nextRole = u.role === 'ADMIN' ? 'PLAYER' : 'ADMIN';
+            const isSelf = authState.user && authState.user.id === u.id;
+            return `
+              <div class="p-3 rounded-xl bg-slate-900/80 border ${u.is_active ? 'border-slate-700' : 'border-rose-900/60 opacity-60'} flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-sm text-white">${escapeHtml(u.username)}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full ${u.role === 'ADMIN' ? 'bg-violet-500/20 text-violet-300' : 'bg-sky-500/20 text-sky-300'}">${u.role}</span>
+                    ${!u.is_active ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Desactivado</span>` : ''}
+                  </div>
+                  <p class="text-[11px] text-slate-400">ID #${u.id} • Creado: ${String(u.created_at).slice(0, 10)}</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button onclick="changeUserRole(${u.id}, '${nextRole}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300 border border-slate-700">
+                    Hacer ${nextRole}
+                  </button>
+                  ${!isSelf ? `
+                  <button onclick="toggleUserStatus(${u.id}, ${!u.is_active})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">
+                    ${u.is_active ? 'Desactivar' : 'Activar'}
+                  </button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+        if (aRes.ok) {
+          const logs = await aRes.json();
+          const auditEl = document.getElementById('adminAuditList');
+          if (!logs || logs.length === 0) {
+            auditEl.innerHTML = `<p class="p-3 text-slate-500">Sin eventos de auditoría aún.</p>`;
+          } else {
+            auditEl.innerHTML = logs.map(l => `
+              <div class="px-3 py-2 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <span class="font-semibold text-violet-300">${escapeHtml(l.actor_username)}</span>
+                  <span class="text-[10px] text-slate-400">(${escapeHtml(l.actor_role)})</span>
+                  <span class="text-sky-300 font-mono ml-1">${escapeHtml(l.action)}</span>
+                  <span class="text-slate-300 ml-1">${escapeHtml(l.target)}</span>
+                  ${l.detail ? `<span class="text-slate-400 ml-1">— ${escapeHtml(l.detail)}</span>` : ''}
+                </div>
+                <span class="shrink-0 text-[10px] text-slate-500 font-mono">${String(l.created_at).replace('T', ' ').slice(0, 19)}</span>
+              </div>
+            `).join('');
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function createNewUser(e) {
+      e.preventDefault();
+      const username = document.getElementById('newUserName').value.trim();
+      const password = document.getElementById('newUserPass').value;
+      const role = document.getElementById('newUserRole').value;
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, role }),
+      });
+      if (res.ok) {
+        document.getElementById('newUserName').value = '';
+        document.getElementById('newUserPass').value = '';
+        loadAdminUsersAndAudit();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al crear usuario.');
+      }
+    }
+
+    async function changeUserRole(userId, role) {
+      const res = await fetch(`/api/users/${userId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo cambiar el rol.');
+      }
+      loadAdminUsersAndAudit();
+    }
+
+    async function toggleUserStatus(userId, isActive) {
+      const res = await fetch(`/api/users/${userId}/toggle`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo actualizar el estado.');
+      }
+      loadAdminUsersAndAudit();
+    }
+
+    initAuthAndDashboard();
   </script>
 </body>
 </html>
