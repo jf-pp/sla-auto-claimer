@@ -194,25 +194,38 @@
         </div>
 
         <!-- CANJE MANUAL DE CÓDIGOS -->
-        <div class="glass-card rounded-2xl p-6 space-y-3">
+        <div class="glass-card rounded-2xl p-6 space-y-3 relative z-30">
           <h2 class="text-lg font-bold text-white">🎁 Reclamar Código(s) Manualmente</h2>
           <p class="text-xs text-slate-400">
-            Si encuentras un código en un directo o evento, escríbelo aquí (puedes separar varios por coma o espacio). Se procesará en todas tus cuentas activas con protección Anti-Ban.
+            Si encuentras un código en un directo o evento, escríbelo aquí (puedes separar varios por coma o espacio). El autocompletado te avisará al instante si ya lo tenías reclamado en tu historial.
           </p>
           <div class="flex flex-col sm:flex-row gap-3">
-            <input
-              id="manualCodesInput"
-              type="text"
-              placeholder="Ej: HUNT3RGU1DE, SLARISE2026"
-              class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase focus:outline-none focus:border-violet-500"
-            />
+            <div class="relative flex-1">
+              <input
+                id="manualCodesInput"
+                type="text"
+                autocomplete="off"
+                oninput="onManualCodeInput()"
+                onfocus="onManualCodeInput()"
+                onkeydown="onAutocompleteKeydown(event, 'manual')"
+                placeholder="Ej: HUNT3RGU1DE, SLARISE2026"
+                class="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase focus:outline-none focus:border-violet-500"
+              />
+              <!-- Dropdown de autocompletado sugerido en canje manual -->
+              <div
+                id="manualAutocompleteList"
+                class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl bg-slate-950/95 border border-violet-500/45 shadow-2xl overflow-hidden max-h-64 overflow-y-auto"
+              ></div>
+            </div>
             <button
               onclick="redeemManual()"
-              class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition"
+              class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition shrink-0"
             >
               Canjear en Cuentas Activas
             </button>
           </div>
+          <!-- Aviso en vivo: indica si el código escrito ya existe en el historial -->
+          <div id="manualCodeStatusHint" class="hidden text-xs rounded-xl px-3.5 py-2 border"></div>
         </div>
 
         <!-- CONSOLA EN VIVO ANTI-BAN -->
@@ -344,11 +357,11 @@
     </div>
 
     <!-- HISTORIAL DE CÓDIGOS PROCESADOS -->
-    <section class="glass-card rounded-2xl p-6 space-y-4">
+    <section id="historySection" class="glass-card rounded-2xl p-6 space-y-4 relative z-20">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-white">📜 Historial de Códigos y Deduplicación Local (SQLite)</h2>
-          <p class="text-xs text-slate-400">Ningún código registrado aquí con estado definitivo volverá a generar peticiones repetidas hacia Netmarble para esa cuenta.</p>
+          <p class="text-xs text-slate-400">Busca cualquier código para confirmar al instante si ya lo reclamaste. Ningún código definitivo volverá a generar peticiones repetidas hacia Netmarble.</p>
         </div>
         <div class="flex items-center gap-2">
           <span id="historyFilterLabel" class="text-xs text-sky-400 font-medium">Mostrando: Todas las cuentas</span>
@@ -356,6 +369,54 @@
             Ver todas ✕
           </button>
         </div>
+      </div>
+
+      <!-- BARRA DE BÚSQUEDA CON AUTOCOMPLETADO Y FILTRO DE ESTADO -->
+      <div class="flex flex-col sm:flex-row gap-3">
+        <div class="relative flex-1">
+          <input
+            id="historySearchInput"
+            type="text"
+            autocomplete="off"
+            oninput="onHistorySearchInput()"
+            onfocus="onHistorySearchInput()"
+            onkeydown="onAutocompleteKeydown(event, 'history')"
+            placeholder="🔍 Buscar código en historial (ej. HUNT3RGU1DE, NOVUDCOUP, 25THANNIV)..."
+            class="w-full pl-4 pr-9 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase placeholder:normal-case focus:outline-none focus:border-sky-500"
+          />
+          <button
+            id="btnClearHistorySearch"
+            type="button"
+            onclick="clearHistorySearch()"
+            title="Limpiar búsqueda"
+            class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800"
+          >
+            ✕
+          </button>
+          <!-- Dropdown de autocompletado sugerido en el buscador -->
+          <div
+            id="historyAutocompleteList"
+            class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl bg-slate-950/95 border border-sky-500/45 shadow-2xl overflow-hidden max-h-64 overflow-y-auto"
+          ></div>
+        </div>
+
+        <select
+          id="historyStatusFilter"
+          onchange="onHistoryStatusFilterChange()"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-200 text-xs font-medium focus:outline-none focus:border-sky-500"
+        >
+          <option value="">Todos los estados</option>
+          <option value="SUCCESS">RECLAMADO (Éxito)</option>
+          <option value="ALREADY_USED">YA USADO</option>
+          <option value="EXPIRED">EXPIRADO</option>
+          <option value="INVALID">CÓDIGO INVÁLIDO</option>
+          <option value="ERROR">ERROR</option>
+        </select>
+      </div>
+
+      <div id="historySearchSummary" class="hidden text-xs text-slate-300 flex items-center justify-between px-1">
+        <span id="historySearchCountText"></span>
+        <button onclick="clearHistorySearch()" class="text-sky-400 hover:underline">Limpiar filtros</button>
       </div>
 
       <div class="overflow-x-auto">
@@ -383,10 +444,18 @@
 
   <script>
     let currentHistoryFilterPid = null;
+    let currentHistorySearchQuery = '';
+    let currentHistoryStatusFilter = '';
     let cachedAccountSummaries = [];
     let cachedRecentVideos = [];
     let selectedVideo = null;
     let lastProcessedVideoCache = null;
+
+    // Estado del autocompletado sugerido para Buscador de Historial y Canje Manual
+    const autocompleteState = {
+      history: { items: [], activeIndex: -1, timer: null },
+      manual: { items: [], activeIndex: -1, timer: null },
+    };
 
     function escapeHtml(text) {
       return String(text || '')
@@ -665,9 +734,12 @@
 
     async function fetchDashboard() {
       try {
-        const url = currentHistoryFilterPid
-          ? `/api/dashboard?account_pid=${encodeURIComponent(currentHistoryFilterPid)}`
-          : '/api/dashboard';
+        const params = new URLSearchParams();
+        if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
+        if (currentHistorySearchQuery) params.set('q', currentHistorySearchQuery);
+        if (currentHistoryStatusFilter) params.set('status', currentHistoryStatusFilter);
+        const qs = params.toString();
+        const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard';
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
@@ -727,19 +799,36 @@
 
         // Historial
         const tbody = document.getElementById('historyTableBody');
+        const summaryBar = document.getElementById('historySearchSummary');
+        const countText = document.getElementById('historySearchCountText');
+        const hasSearchOrStatus = Boolean(currentHistorySearchQuery || currentHistoryStatusFilter);
+
+        if (hasSearchOrStatus) {
+          summaryBar.classList.remove('hidden');
+          const count = (data.history || []).length;
+          countText.textContent = count > 0
+            ? `Se encontraron ${count} registro(s) en el historial${currentHistorySearchQuery ? ` para "${currentHistorySearchQuery}"` : ''}.`
+            : `No se encontró ningún registro${currentHistorySearchQuery ? ` para "${currentHistorySearchQuery}"` : ''} (parece un código nuevo aún no reclamado).`;
+        } else {
+          summaryBar.classList.add('hidden');
+        }
+
         if (!data.history || data.history.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">Sin códigos procesados para este filtro.</td></tr>`;
+          const emptyMsg = currentHistorySearchQuery
+            ? `✓ No se encontró "${escapeHtml(currentHistorySearchQuery)}" en tu historial local. ¡Parece que todavía no lo has reclamado!`
+            : 'Sin códigos procesados para este filtro.';
+          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center ${currentHistorySearchQuery ? 'text-emerald-300 font-medium' : 'text-slate-500'}">${emptyMsg}</td></tr>`;
         } else {
           tbody.innerHTML = data.history.map(item => `
             <tr class="hover:bg-slate-900/40">
-              <td class="py-3 px-4 font-mono font-bold text-violet-300">${item.coupon_code}</td>
+              <td class="py-3 px-4 font-mono font-bold text-violet-300">${highlightMatch(item.coupon_code, currentHistorySearchQuery)}</td>
               <td class="py-3 px-4">${statusBadge(item.status)}</td>
               <td class="py-3 px-4 text-slate-300">
-                ${item.reward_name ? `<span class="font-semibold text-sky-300">${item.reward_name}</span> — ` : ''}
-                <span class="text-xs text-slate-300">${translateMessage(item.message || '')}</span>
+                ${item.reward_name ? `<span class="font-semibold text-sky-300">${escapeHtml(item.reward_name)}</span> — ` : ''}
+                <span class="text-xs text-slate-300">${escapeHtml(translateMessage(item.message || ''))}</span>
               </td>
               <td class="py-3 px-4 font-mono text-xs text-slate-400">${item.account_pid.slice(0, 8)}...${item.account_pid.slice(-4)}</td>
-              <td class="py-3 px-4 text-xs text-slate-400">${item.source_video_id}</td>
+              <td class="py-3 px-4 text-xs text-slate-400">${escapeHtml(item.source_video_id)}</td>
               <td class="py-3 px-4 text-xs text-slate-400">${item.claimed_at.replace('T', ' ').slice(0, 19)}</td>
             </tr>
           `).join('');
@@ -964,6 +1053,278 @@
       fetchDashboard();
     }
 
+    function highlightMatch(text, query) {
+      const safeText = escapeHtml(text);
+      const q = (query || '').trim().toUpperCase();
+      if (!q) return safeText;
+      const idx = text.toUpperCase().indexOf(q);
+      if (idx === -1) return safeText;
+      const before = escapeHtml(text.slice(0, idx));
+      const match = escapeHtml(text.slice(idx, idx + q.length));
+      const after = escapeHtml(text.slice(idx + q.length));
+      return `${before}<mark class="bg-sky-500/30 text-sky-200 rounded px-0.5">${match}</mark>${after}`;
+    }
+
+    function getActiveManualToken(rawValue) {
+      const parts = String(rawValue || '').split(/[\s,;]+/);
+      return (parts[parts.length - 1] || '').trim().toUpperCase();
+    }
+
+    function replaceActiveManualToken(rawValue, chosenCode) {
+      const str = String(rawValue || '');
+      const match = str.match(/^(.*[\s,;]+)([^\s,;]*)$/);
+      if (match) {
+        return `${match[1]}${chosenCode}`;
+      }
+      return chosenCode;
+    }
+
+    function closeAutocomplete(target) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (el) el.classList.add('hidden');
+      autocompleteState[target].activeIndex = -1;
+    }
+
+    function renderAutocompleteDropdown(target, items, queryToken) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (!el) return;
+
+      autocompleteState[target].items = items || [];
+      autocompleteState[target].activeIndex = -1;
+
+      if (!items || items.length === 0) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+
+      const headerLabel = target === 'manual'
+        ? 'Sugerencias de tu historial (códigos ya probados/reclamados):'
+        : 'Sugerencias del historial local:';
+
+      el.innerHTML = `
+        <div class="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-400 bg-slate-900/90 border-b border-slate-800">
+          ${headerLabel}
+        </div>
+        ${items.map((s, idx) => {
+          const dt = s.last_claimed_at ? String(s.last_claimed_at).replace('T', ' ').slice(0, 10) : '';
+          const accCount = (s.account_pids || []).length;
+          return `
+            <button
+              type="button"
+              data-ac-index="${idx}"
+              onmousedown="event.preventDefault(); applyAutocompleteSelection('${target}', '${escapeHtml(s.coupon_code)}')"
+              class="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800/60 last:border-b-0 hover:bg-violet-950/60 transition"
+            >
+              <div class="min-w-0">
+                <div class="font-mono font-bold text-xs text-white">
+                  ${highlightMatch(s.coupon_code, queryToken)}
+                </div>
+                <p class="text-[11px] text-slate-400 truncate mt-0.5">
+                  ${s.reward_name ? escapeHtml(s.reward_name) + ' • ' : ''}${dt ? 'Fecha: ' + dt : ''}${accCount > 1 ? ` • ${accCount} cuentas` : ''}
+                </p>
+              </div>
+              <div class="shrink-0 flex items-center gap-2">
+                ${statusBadge(s.primary_status)}
+              </div>
+            </button>
+          `;
+        }).join('')}
+      `;
+      el.classList.remove('hidden');
+    }
+
+    function updateAutocompleteHighlight(target) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (!el) return;
+      const activeIdx = autocompleteState[target].activeIndex;
+      el.querySelectorAll('button[data-ac-index]').forEach((btn, idx) => {
+        if (idx === activeIdx) {
+          btn.classList.add('bg-violet-900/60');
+          btn.scrollIntoView({ block: 'nearest' });
+        } else {
+          btn.classList.remove('bg-violet-900/60');
+        }
+      });
+    }
+
+    function onAutocompleteKeydown(event, target) {
+      const state = autocompleteState[target];
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const listEl = document.getElementById(listId);
+      const isOpen = listEl && !listEl.classList.contains('hidden') && state.items.length > 0;
+
+      if (event.key === 'Escape') {
+        closeAutocomplete(target);
+        return;
+      }
+
+      if (!isOpen) return;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        state.activeIndex = (state.activeIndex + 1) % state.items.length;
+        updateAutocompleteHighlight(target);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        state.activeIndex = state.activeIndex <= 0 ? state.items.length - 1 : state.activeIndex - 1;
+        updateAutocompleteHighlight(target);
+      } else if (event.key === 'Enter' && state.activeIndex >= 0) {
+        event.preventDefault();
+        const chosen = state.items[state.activeIndex];
+        if (chosen) {
+          applyAutocompleteSelection(target, chosen.coupon_code);
+        }
+      }
+    }
+
+    function applyAutocompleteSelection(target, code) {
+      if (target === 'history') {
+        const input = document.getElementById('historySearchInput');
+        input.value = code;
+        currentHistorySearchQuery = code;
+        document.getElementById('btnClearHistorySearch').classList.remove('hidden');
+        closeAutocomplete('history');
+        fetchDashboard();
+      } else {
+        const input = document.getElementById('manualCodesInput');
+        input.value = replaceActiveManualToken(input.value, code);
+        closeAutocomplete('manual');
+        checkManualCodeHint(code, autocompleteState.manual.items);
+      }
+    }
+
+    function jumpToHistoryCode(code) {
+      const input = document.getElementById('historySearchInput');
+      input.value = code;
+      currentHistorySearchQuery = code;
+      document.getElementById('btnClearHistorySearch').classList.remove('hidden');
+      closeAutocomplete('manual');
+      fetchDashboard();
+      document.getElementById('historySection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function checkManualCodeHint(activeToken, suggestions) {
+      const hintEl = document.getElementById('manualCodeStatusHint');
+      const rawVal = document.getElementById('manualCodesInput').value.trim();
+      if (!rawVal || !activeToken) {
+        hintEl.classList.add('hidden');
+        return;
+      }
+
+      const exact = (suggestions || []).find(s => s.coupon_code.toUpperCase() === activeToken);
+      if (exact) {
+        const statusLabel = (frontendTranslations.statuses && frontendTranslations.statuses[exact.primary_status]) || exact.primary_status;
+        const dt = exact.last_claimed_at ? String(exact.last_claimed_at).replace('T', ' ').slice(0, 10) : '';
+        const isClaimed = exact.primary_status === 'SUCCESS' || exact.primary_status === 'ALREADY_USED';
+        hintEl.className = isClaimed
+          ? 'text-xs rounded-xl px-3.5 py-2 border bg-amber-950/60 border-amber-500/50 text-amber-200 flex flex-wrap items-center justify-between gap-2'
+          : 'text-xs rounded-xl px-3.5 py-2 border bg-rose-950/60 border-rose-500/50 text-rose-200 flex flex-wrap items-center justify-between gap-2';
+        hintEl.innerHTML = `
+          <span>⚠️ <strong>${escapeHtml(exact.coupon_code)}</strong> ya figura en tu historial como <strong>${escapeHtml(statusLabel)}</strong>${dt ? ` (${dt})` : ''}${exact.reward_name ? ` — ${escapeHtml(exact.reward_name)}` : ''}.</span>
+          <button type="button" onclick="jumpToHistoryCode('${escapeHtml(exact.coupon_code)}')" class="text-sky-300 hover:underline font-semibold">
+            Ver en historial ↓
+          </button>
+        `;
+        hintEl.classList.remove('hidden');
+        return;
+      }
+
+      if (activeToken.length >= 6 && /^[A-Z0-9]{6,18}$/.test(activeToken)) {
+        hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-emerald-950/50 border-emerald-500/40 text-emerald-300';
+        hintEl.innerHTML = `✅ <strong>${escapeHtml(activeToken)}</strong> no aparece en tu historial local. ¡Parece ser un código nuevo listo para reclamar!`;
+        hintEl.classList.remove('hidden');
+        return;
+      }
+
+      hintEl.classList.add('hidden');
+    }
+
+    function onManualCodeInput() {
+      const input = document.getElementById('manualCodesInput');
+      const token = getActiveManualToken(input.value);
+      clearTimeout(autocompleteState.manual.timer);
+
+      if (!token) {
+        closeAutocomplete('manual');
+        document.getElementById('manualCodeStatusHint').classList.add('hidden');
+        return;
+      }
+
+      autocompleteState.manual.timer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/history/suggestions?q=${encodeURIComponent(token)}&limit=8`);
+          if (!res.ok) return;
+          const data = await res.json();
+          const items = data.suggestions || [];
+          renderAutocompleteDropdown('manual', items, token);
+          checkManualCodeHint(token, items);
+        } catch (e) {
+          console.error(e);
+        }
+      }, 100);
+    }
+
+    function onHistorySearchInput() {
+      const input = document.getElementById('historySearchInput');
+      const val = input.value.trim().toUpperCase();
+      currentHistorySearchQuery = val;
+
+      const btnClear = document.getElementById('btnClearHistorySearch');
+      if (val) {
+        btnClear.classList.remove('hidden');
+      } else {
+        btnClear.classList.add('hidden');
+      }
+
+      clearTimeout(autocompleteState.history.timer);
+      autocompleteState.history.timer = setTimeout(async () => {
+        fetchDashboard();
+        try {
+          const params = new URLSearchParams({ q: val, limit: '8' });
+          if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
+          const res = await fetch(`/api/history/suggestions?${params.toString()}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          renderAutocompleteDropdown('history', data.suggestions || [], val);
+        } catch (e) {
+          console.error(e);
+        }
+      }, 110);
+    }
+
+    function onHistoryStatusFilterChange() {
+      currentHistoryStatusFilter = document.getElementById('historyStatusFilter').value;
+      fetchDashboard();
+    }
+
+    function clearHistorySearch() {
+      document.getElementById('historySearchInput').value = '';
+      document.getElementById('historyStatusFilter').value = '';
+      document.getElementById('btnClearHistorySearch').classList.add('hidden');
+      currentHistorySearchQuery = '';
+      currentHistoryStatusFilter = '';
+      closeAutocomplete('history');
+      fetchDashboard();
+    }
+
+    // Cerrar menús de autocompletado al hacer clic fuera
+    document.addEventListener('click', (e) => {
+      const mInput = document.getElementById('manualCodesInput');
+      const mList = document.getElementById('manualAutocompleteList');
+      if (mInput && mList && !mInput.contains(e.target) && !mList.contains(e.target)) {
+        closeAutocomplete('manual');
+      }
+      const hInput = document.getElementById('historySearchInput');
+      const hList = document.getElementById('historyAutocompleteList');
+      if (hInput && hList && !hInput.contains(e.target) && !hList.contains(e.target)) {
+        closeAutocomplete('history');
+      }
+    });
+
     async function redeemManual() {
       const input = document.getElementById('manualCodesInput');
       const raw = input.value.trim();
@@ -975,6 +1336,8 @@
         body: JSON.stringify({ codes })
       });
       input.value = '';
+      closeAutocomplete('manual');
+      document.getElementById('manualCodeStatusHint').classList.add('hidden');
       fetchDashboard();
     }
 
