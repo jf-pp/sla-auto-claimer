@@ -99,7 +99,8 @@ def run_cli_status(account_service: AccountService, claim_service: AutoClaimServ
         print(
             f"    #{acc.id} [{state}] {acc.alias}: {acc.pid} ({acc.lang_cd}){alert}{notes_str}\n"
             f"        ↳ Éxitos: {item.success_count} | Ya usados: {item.already_used_count} | "
-            f"Errores: {item.error_count} | Último canje: {item.last_claimed_at or 'N/A'}"
+            f"Errores: {item.error_count} | Pendientes historial: {item.pending_known_codes_count} | "
+            f"Último canje: {item.last_claimed_at or 'N/A'}"
         )
     print("-" * 72)
     stats = summary["stats"]
@@ -144,3 +145,18 @@ def run_cli_account_remove(account_service: AccountService, pid: str) -> None:
         print(f"✓ Cuenta {pid.strip().upper()} eliminada correctamente.")
     else:
         print(f"✗ No se encontró ninguna cuenta con PID {pid.strip().upper()}.")
+
+
+def run_cli_account_catchup(claim_service: AutoClaimService, pid: str) -> None:
+    """Pone al día una cuenta con todos los códigos activos conocidos del historial local."""
+    print("=" * 72)
+    print(f"  PUESTA AL DÍA DE CUENTA: {pid.strip().upper()} (MODO ANTI-BAN)")
+    print("=" * 72)
+    report = claim_service.catch_up_account_with_known_codes(
+        account_pid=pid,
+        on_log=lambda msg: print(f"  {msg}"),
+    )
+    print("-" * 72)
+    print(f"  Códigos pendientes : {', '.join(report.extracted_codes) or 'Ninguno'}")
+    print(f"  Canjes ejecutados  : {len(report.claims_executed)}")
+    print("=" * 72)

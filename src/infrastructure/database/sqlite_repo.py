@@ -171,6 +171,32 @@ class SQLiteRepository(IStorageRepository):
             summaries: List[AccountSummary] = []
             for row in rows:
                 acc = self._row_to_account(row)
+                pending_row = conn.execute(
+                    """
+                    SELECT COUNT(DISTINCT coupon_code) AS cnt
+                    FROM claim_history
+                    WHERE status IN (?, ?)
+                      AND coupon_code NOT IN (
+                          SELECT DISTINCT coupon_code FROM claim_history
+                          WHERE status IN (?, ?)
+                      )
+                      AND coupon_code NOT IN (
+                          SELECT DISTINCT coupon_code FROM claim_history
+                          WHERE account_pid = ? AND status IN (?, ?, ?, ?)
+                      )
+                    """,
+                    (
+                        ClaimStatus.SUCCESS.value,
+                        ClaimStatus.ALREADY_USED.value,
+                        ClaimStatus.EXPIRED.value,
+                        ClaimStatus.INVALID.value,
+                        acc.pid,
+                        ClaimStatus.SUCCESS.value,
+                        ClaimStatus.ALREADY_USED.value,
+                        ClaimStatus.EXPIRED.value,
+                        ClaimStatus.INVALID.value,
+                    ),
+                ).fetchone()
                 summaries.append(
                     AccountSummary(
                         account=acc,
@@ -180,6 +206,7 @@ class SQLiteRepository(IStorageRepository):
                         total_attempts=int(row["total_attempts"] or 0),
                         last_claimed_at=row["last_claimed_at"],
                         has_invalid_pid_alert=bool(row["has_invalid_pid_alert"]),
+                        pending_known_codes_count=int(pending_row["cnt"] or 0) if pending_row else 0,
                     )
                 )
             return summaries
@@ -540,3 +567,40 @@ class SQLiteRepository(IStorageRepository):
             )
 
         return suggestions[:safe_limit]
+
+    def get_pending_known_codes_for_account(self, account_pid: str) -> List[str]:
+        """Devuelve códigos activos conocidos (SUCCESS o ALREADY_USED en otras cuentas,
+        no expirados ni inválidos) que esta cuenta específica todavía no ha intentado.
+        """
+        clean_pid = account_pid.strip().upper()
+        sql = """
+            SELECT coupon_code
+            FROM claim_history
+            WHERE status IN (?, ?)
+              AND coupon_code NOT IN (
+                  SELECT DISTINCT coupon_code FROM claim_history
+                  WHERE status IN (?, ?)
+              )
+              AND coupon_code NOT IN (
+                  SELECT DISTINCT coupon_code FROM claim_history
+                  WHERE account_pid = ? AND status IN (?, ?, ?, ?)
+              )
+            GROUP BY coupon_code
+            ORDER BY MAX(claimed_at) DESC, MAX(id) DESC
+        """
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                sql,
+                (
+                    ClaimStatus.SUCCESS.value,
+                    ClaimStatus.ALREADY_USED.value,
+                    ClaimStatus.EXPIRED.value,
+                    ClaimStatus.INVALID.value,
+                    clean_pid,
+                    ClaimStatus.SUCCESS.value,
+                    ClaimStatus.ALREADY_USED.value,
+                    ClaimStatus.EXPIRED.value,
+                    ClaimStatus.INVALID.value,
+                ),
+            ).fetchall()
+            return [row["coupon_code"] for row in rows]

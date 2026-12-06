@@ -70,6 +70,7 @@ class AccountSummary:
     total_attempts: int = 0
     last_claimed_at: Optional[str] = None
     has_invalid_pid_alert: bool = False
+    pending_known_codes_count: int = 0
 
 
 @dataclass
@@ -119,3 +120,5 @@ class CodeSuggestion:
     account_pids: List[str] = field(default_factory=list)
     reward_name: str = ""
     last_claimed_at: Optional[str] = None
+    active_accounts_total: int = 0
+    active_accounts_pending: List[str] = field(default_factory=list)

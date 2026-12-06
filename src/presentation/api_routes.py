@@ -228,6 +228,23 @@ def create_web_app(
         cleared = account_service.reset_account_errors(pid)
         return {"pid": pid.upper(), "cleared_records": cleared}
 
+    @router.post("/accounts/{pid}/catch-up")
+    def catch_up_account(pid: str, background_tasks: BackgroundTasks):
+        if claim_service.is_running:
+            raise HTTPException(status_code=409, detail="Ya hay un proceso de canje en ejecución.")
+        accounts = account_service.list_accounts(only_active=False)
+        target = next((a for a in accounts if a.pid == pid.strip().upper()), None)
+        if not target:
+            raise HTTPException(status_code=404, detail="Cuenta no encontrada.")
+        if not target.is_active:
+            raise HTTPException(status_code=400, detail="La cuenta está pausada. Actívala antes de ponerla al día.")
+        background_tasks.add_task(claim_service.catch_up_account_with_known_codes, account_pid=target.pid)
+        return {
+            "status": "STARTED",
+            "pid": target.pid,
+            "message": f"Puesta al día iniciada para {target.alias} con protección Anti-Ban.",
+        }
+
     @router.delete("/accounts/{pid}")
     def delete_account(pid: str, delete_history: bool = Query(default=False)):
         deleted = account_service.remove_account(pid, delete_history=delete_history)

@@ -13,6 +13,7 @@ from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 from src.presentation.api_routes import create_web_app
 from src.presentation.cli import (
     run_cli_account_add,
+    run_cli_account_catchup,
     run_cli_account_remove,
     run_cli_account_toggle,
     run_cli_list_videos,
@@ -127,6 +128,11 @@ def main() -> None:
         help="Elimina una cuenta de jugador por su PID.",
     )
     parser.add_argument(
+        "--account-catchup",
+        metavar="PID",
+        help="Pone al día una cuenta con los códigos activos conocidos del historial local.",
+    )
+    parser.add_argument(
         "--host",
         default="127.0.0.1",
         help="Host para la interfaz gráfica web (por defecto: 127.0.0.1).",
@@ -159,6 +165,10 @@ def main() -> None:
 
     if args.account_remove:
         run_cli_account_remove(account_service, args.account_remove)
+        return
+
+    if args.account_catchup:
+        run_cli_account_catchup(claim_service, args.account_catchup)
         return
 
     if args.status:

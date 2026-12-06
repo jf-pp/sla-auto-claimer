@@ -463,6 +463,71 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             self.assertEqual(summary["stats"]["success_count"], 2)
             self.assertEqual([h.coupon_code for h in summary["history"]], ["NOVUDCOUP"])
 
+    def test_multi_account_catchup_and_pending_suggestions(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_catchup.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+
+            # 1. Cuenta Principal reclama 3 códigos (2 activos, 1 expirado)
+            video = VideoMetadata(
+                video_id="VID_CATCH",
+                title="Códigos",
+                published_at="2026-12-05",
+                description="Códigos:\n- ACTIVE01\n- ACTIVE02\n- DEADCODE3",
+                video_url="https://www.youtube.com/watch?v=VID_CATCH",
+            )
+            fake_yt = FakeVideoProvider(video)
+            fake_nm = FakeCouponRedeemer(
+                {
+                    "ACTIVE01": ClaimStatus.SUCCESS,
+                    "ACTIVE02": ClaimStatus.ALREADY_USED,
+                    "DEADCODE3": ClaimStatus.EXPIRED,
+                }
+            )
+            claim_service = AutoClaimService(
+                repo=repo,
+                video_provider=fake_yt,
+                coupon_redeemer=fake_nm,
+                code_delay_range=(0.0, 0.0),
+                account_delay_range=(0.0, 0.0),
+            )
+            claim_service.sync_and_claim_from_youtube()
+            fake_nm.calls.clear()
+
+            # 2. Se agrega una nueva Cuenta B
+            acc_b = acc_service.upsert_account(
+                pid="1111AAAA2222BBBB3333CCCC4444DDDD",
+                alias="Cuenta B",
+                is_active=True,
+            )
+
+            # Verificar que AccountSummary detecta exactamente 2 códigos pendientes para Cuenta B (excluye DEADCODE3)
+            summaries = {s.account.pid: s for s in acc_service.list_account_summaries()}
+            self.assertEqual(summaries["4406E06539DD4EB1B8764B08A675A43F"].pending_known_codes_count, 0)
+            self.assertEqual(summaries[acc_b.pid].pending_known_codes_count, 2)
+
+            # Verificar que suggest_codes informa en qué cuenta activa sigue pendiente cada código
+            sug_active = claim_service.suggest_codes(query="ACTIVE01")
+            self.assertEqual(sug_active[0].active_accounts_total, 2)
+            self.assertEqual(sug_active[0].active_accounts_pending, ["Cuenta B"])
+
+            sug_dead = claim_service.suggest_codes(query="DEADCODE3")
+            self.assertEqual(sug_dead[0].active_accounts_pending, [])
+
+            # 3. Ejecutar "Poner al día" solo para Cuenta B
+            report = claim_service.catch_up_account_with_known_codes(acc_b.pid)
+            self.assertEqual(set(report.extracted_codes), {"ACTIVE01", "ACTIVE02"})
+            self.assertEqual(len(fake_nm.calls), 2)
+            self.assertTrue(all(pid == acc_b.pid for pid, _ in fake_nm.calls))
+            self.assertNotIn((acc_b.pid, "DEADCODE3"), fake_nm.calls)
+
+            # 4. Después de poner al día, Cuenta B tiene 0 pendientes y suggest_codes ya no lista pendientes
+            summaries_after = {s.account.pid: s for s in acc_service.list_account_summaries()}
+            self.assertEqual(summaries_after[acc_b.pid].pending_known_codes_count, 0)
+            sug_after = claim_service.suggest_codes(query="ACTIVE01")
+            self.assertEqual(sug_after[0].active_accounts_pending, [])
+
 
 if __name__ == "__main__":
     unittest.main()
