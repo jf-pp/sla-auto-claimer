@@ -4,18 +4,19 @@ import random
 import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
+from src.application.audit_helper import record_audit_entry
 from src.domain.code_extractor import CodeExtractor
 from src.domain.entities import (
     ActorContext,
-    AuditEntry,
     ClaimRecord,
     ClaimStatus,
     CodeSuggestion,
     PlayerAccount,
     VideoMetadata,
 )
+from src.domain.exceptions import AuthorizationError
 from src.domain.ports import ICouponRedeemer, IStorageRepository, IVideoProvider
-from src.domain.rbac import AuthorizationError, Permission
+from src.domain.rbac import Permission
 
 
 @dataclass
@@ -68,19 +69,7 @@ class AutoClaimService:
         return actor if actor is not None else ActorContext.system_admin()
 
     def _audit(self, actor: ActorContext, action: str, target: str = "", detail: str = "") -> None:
-        try:
-            self.repo.save_audit_entry(
-                AuditEntry(
-                    actor_user_id=actor.user_id,
-                    actor_username=actor.username,
-                    actor_role=actor.role.value,
-                    action=action,
-                    target=target,
-                    detail=detail,
-                )
-            )
-        except Exception:
-            pass
+        record_audit_entry(self.repo, actor, action=action, target=target, detail=detail)
 
     def _emit_log(
         self,

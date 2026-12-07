@@ -66,11 +66,13 @@ Todos los mensajes de commit deben seguir el formato estándar **Conventional Co
 
 ### Alcances por Capa (`<capa/alcance>`)
 Para mantener coherencia con nuestra **Arquitectura por Capas**, usa siempre uno de estos alcances:
-* `domain`: Cambios en `src/domain/` (`entities`, `ports`, `code_extractor`).
-* `application`: Cambios en `src/application/` (`claim_service`, `account_service`, `scheduler_service`).
-* `infrastructure`: Cambios en `src/infrastructure/` (`netmarble_client`, `youtube_provider`, `sqlite_repo`).
+* `domain`: Cambios en `src/domain/` (`entities`, `exceptions`, `ports`, `rbac`, `code_extractor`, `translations`).
+* `application`: Cambios en `src/application/` (`claim_service`, `account_service`, `auth_service`, `scheduler_service`, `audit_helper`).
+* `infrastructure`: Cambios en `src/infrastructure/` (`netmarble_client`, `youtube_provider`, `sqlite_repo`, `security/`).
 * `presentation`: Cambios en `src/presentation/` (`api_routes`, `cli`, `web/templates`).
-* `config` / `core`: Cambios en `main.py`, `.gitignore`, `requirements.txt`.
+* `tests`: Cambios en `tests/` (pruebas unitarias y auditoría AST de arquitectura).
+* `config` / `core`: Cambios en `main.py`, `.gitignore`, `requirements.txt`, `pyproject.toml`, `scripts/`, `.github/workflows/`.
+* `release`: Preparación de versiones y `CHANGELOG.md` (`chore(release): prepare vX.Y.Z`).
 
 ### Ejemplos de Commits Limpios
 * `feat(domain): add coupon code extractor with anti-ban stopwords filter`
@@ -94,15 +96,19 @@ Para mantener coherencia con nuestra **Arquitectura por Capas**, usa siempre uno
    git add src/domain/ports.py
    git commit -m "feat(domain): add INotifier port interface"
    ```
-3. **Integrar de vuelta en `develop` cuando esté probado**:
+3. **Validar pruebas unitarias y fronteras AST antes de integrar en `develop`**:
+   ```powershell
+   .venv\Scripts\python.exe -m unittest discover -s tests -v
+   ```
+4. **Integrar de vuelta en `develop` cuando esté probado**:
    ```bash
    git checkout develop
    git merge --no-ff feature/presentation-telegram-notifier
    git branch -d feature/presentation-telegram-notifier
    ```
-4. **Publicar versión estable en `main`**:
+5. **Publicar versión estable en `main`**:
    ```bash
    git checkout main
-   git merge --no-ff develop
+   git merge --no-ff develop -m "release: v1.1.0"
    git tag -a v1.1.0 -m "Release v1.1.0"
    ```

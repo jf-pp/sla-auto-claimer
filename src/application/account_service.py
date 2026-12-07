@@ -1,7 +1,12 @@
+import logging
 from typing import Dict, List, Optional
-from src.domain.entities import AccountSummary, ActorContext, AuditEntry, PlayerAccount
+from src.application.audit_helper import record_audit_entry
+from src.domain.entities import AccountSummary, ActorContext, PlayerAccount
+from src.domain.exceptions import AuthorizationError, ConflictError, NotFoundError, ValidationError
 from src.domain.ports import IStorageRepository
-from src.domain.rbac import AuthorizationError, Permission
+from src.domain.rbac import Permission
+
+logger = logging.getLogger(__name__)
 
 
 class AccountService:
@@ -11,11 +16,9 @@ class AccountService:
     - PLAYER solo puede ver, crear, editar, exportar y eliminar sus propias cuentas PID.
     """
 
-    DEFAULT_INITIAL_PID = "4406E06539DD4EB1B8764B08A675A43F"
-
     def __init__(self, repo: IStorageRepository, default_pid: Optional[str] = None) -> None:
         self.repo = repo
-        self.default_pid = (default_pid or self.DEFAULT_INITIAL_PID).strip().upper()
+        self.default_pid = (default_pid or "").strip().upper()
         self._ensure_initial_account()
 
     @staticmethod
@@ -23,24 +26,17 @@ class AccountService:
         return actor if actor is not None else ActorContext.system_admin()
 
     def _audit(self, actor: ActorContext, action: str, target: str, detail: str = "") -> None:
-        try:
-            self.repo.save_audit_entry(
-                AuditEntry(
-                    actor_user_id=actor.user_id,
-                    actor_username=actor.username,
-                    actor_role=actor.role.value,
-                    action=action,
-                    target=target,
-                    detail=detail,
-                )
-            )
-        except Exception:
-            pass
+        record_audit_entry(self.repo, actor, action=action, target=target, detail=detail)
 
     def _ensure_initial_account(self) -> None:
-        """Si la base de datos está vacía, registra automáticamente la cuenta principal inicial del ADMIN."""
+        """Si la base de datos está vacía y se configuró SLA_DEFAULT_PID, registra la cuenta inicial del ADMIN."""
         accounts = self.repo.get_accounts(only_active=False)
         if not accounts and self.default_pid:
+            if not PlayerAccount.validate_pid_format(self.default_pid):
+                logger.warning(
+                    "SLA_DEFAULT_PID tiene un formato inválido y se omitirá su registro automático."
+                )
+                return
             initial = PlayerAccount(
                 pid=self.default_pid,
                 alias="Cuenta Principal",
@@ -79,7 +75,7 @@ class AccountService:
 
         clean_pid = (pid or "").strip().upper()
         if not PlayerAccount.validate_pid_format(clean_pid):
-            raise ValueError(
+            raise ValidationError(
                 "Formato de PID inválido. El Member ID de Netmarble debe tener 32 caracteres "
                 "hexadecimales (0-9, A-F) copiados de Ajustes > Cuenta dentro del juego."
             )
@@ -118,19 +114,19 @@ class AccountService:
 
         clean_pid = (pid or "").strip().upper()
         if not PlayerAccount.validate_pid_format(clean_pid):
-            raise ValueError(
+            raise ValidationError(
                 "Formato de PID inválido. El Member ID de Netmarble debe tener 32 caracteres hexadecimales."
             )
         existing = self.repo.get_account_by_id(account_id)
         if not existing:
-            raise ValueError(f"No existe una cuenta con ID {account_id}.")
+            raise NotFoundError(f"No existe una cuenta con ID {account_id}.")
         if not resolved.can_access_account(existing):
             raise AuthorizationError("No tienes permiso para editar una cuenta que pertenece a otro jugador.")
 
         # Verificar que el nuevo PID no colisione con otra cuenta distinta
         other = self.repo.get_account_by_pid(clean_pid)
         if other and other.id != existing.id:
-            raise ValueError(f"Ya existe otra cuenta registrada con el PID {clean_pid}.")
+            raise ConflictError(f"Ya existe otra cuenta registrada con el PID {clean_pid}.")
 
         updated_entity = PlayerAccount(
             id=account_id,
@@ -145,7 +141,7 @@ class AccountService:
         )
         result = self.repo.update_account_by_id(account_id, updated_entity)
         if not result:
-            raise ValueError("No se pudo actualizar la cuenta.")
+            raise NotFoundError("No se pudo actualizar la cuenta.")
         self._audit(resolved, "ACCOUNT_UPDATE", clean_pid, f"ID={account_id}, Alias={result.alias}")
         return result
 

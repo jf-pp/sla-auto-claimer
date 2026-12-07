@@ -1,5 +1,7 @@
 from contextlib import contextmanager
+from datetime import datetime
 import json
+import logging
 import os
 import sqlite3
 from typing import Iterator, List, Optional
@@ -17,6 +19,8 @@ from src.domain.entities import (
 from src.domain.ports import IStorageRepository
 from src.domain.rbac import Role
 from src.domain.translations import ResponseTranslator
+
+logger = logging.getLogger(__name__)
 
 
 class SQLiteRepository(IStorageRepository):
@@ -111,37 +115,43 @@ class SQLiteRepository(IStorageRepository):
             if "owner_user_id" not in cols:
                 conn.execute("ALTER TABLE accounts ADD COLUMN owner_user_id INTEGER NOT NULL DEFAULT 1")
 
-            # Re-clasificar registros antiguos donde Netmarble devolvió "잘못된 쿠폰 번호입니다" (código inválido)
-            # pero se habían guardado como ALREADY_USED por tener errorCode 24004
-            conn.execute(
-                """
-                UPDATE claim_history
-                SET status = ?
-                WHERE status = ? AND message LIKE '%잘못된 쿠폰 번호입니다%'
-                """,
-                (ClaimStatus.INVALID.value, ClaimStatus.ALREADY_USED.value),
-            )
-
-            # Limpiar del historial las palabras del primer extractor que no eran códigos reales
-            # (incluyendo 'THANNIV' que había perdido el prefijo '25' de '25THANNIV')
-            false_tokens = (
-                "THANNIV", "RULETA", "DIARIA", "SEMANAL", "COMPLETA",
-                "NOVIEMBRE", "KAMISH", "THALIA", "GREMIO", "OSCURIDAD",
-            )
-            placeholders = ",".join("?" for _ in false_tokens)
-            conn.execute(
-                f"DELETE FROM claim_history WHERE coupon_code IN ({placeholders})",
-                false_tokens,
-            )
-
-            # Re-extraer con el CodeExtractor corregido los códigos de los videos en caché
-            videos = conn.execute("SELECT video_id, description FROM processed_videos").fetchall()
-            for v in videos:
-                fresh_codes = CodeExtractor.extract_codes(v["description"] or "")
+            # Migraciones puntuales versionadas con PRAGMA user_version (se ejecutan una sola vez)
+            version_row = conn.execute("PRAGMA user_version").fetchone()
+            current_version = int(version_row[0]) if version_row else 0
+            if current_version < 1:
+                # Re-clasificar registros antiguos donde Netmarble devolvió "잘못된 쿠폰 번호입니다" (código inválido)
+                # pero se habían guardado como ALREADY_USED por tener errorCode 24004
                 conn.execute(
-                    "UPDATE processed_videos SET extracted_codes_json = ? WHERE video_id = ?",
-                    (json.dumps(fresh_codes), v["video_id"]),
+                    """
+                    UPDATE claim_history
+                    SET status = ?
+                    WHERE status = ? AND message LIKE '%잘못된 쿠폰 번호입니다%'
+                    """,
+                    (ClaimStatus.INVALID.value, ClaimStatus.ALREADY_USED.value),
                 )
+
+                # Limpiar del historial las palabras del primer extractor que no eran códigos reales
+                # (incluyendo 'THANNIV' que había perdido el prefijo '25' de '25THANNIV')
+                false_tokens = (
+                    "THANNIV", "RULETA", "DIARIA", "SEMANAL", "COMPLETA",
+                    "NOVIEMBRE", "KAMISH", "THALIA", "GREMIO", "OSCURIDAD",
+                )
+                placeholders = ",".join("?" for _ in false_tokens)
+                conn.execute(
+                    f"DELETE FROM claim_history WHERE coupon_code IN ({placeholders})",
+                    false_tokens,
+                )
+
+                # Re-extraer con el CodeExtractor corregido los códigos de los videos en caché
+                videos = conn.execute("SELECT video_id, description FROM processed_videos").fetchall()
+                for v in videos:
+                    fresh_codes = CodeExtractor.extract_codes(v["description"] or "")
+                    conn.execute(
+                        "UPDATE processed_videos SET extracted_codes_json = ? WHERE video_id = ?",
+                        (json.dumps(fresh_codes), v["video_id"]),
+                    )
+                conn.execute("PRAGMA user_version = 1")
+                logger.info("Migración inicial de limpieza SQLite aplicada (user_version=1).")
 
     @staticmethod
     def _row_to_user(row: sqlite3.Row) -> User:
@@ -468,8 +478,6 @@ class SQLiteRepository(IStorageRepository):
             return row is not None
 
     def save_processed_video(self, video: VideoMetadata) -> None:
-        from datetime import datetime
-
         with self._get_conn() as conn:
             conn.execute(
                 """

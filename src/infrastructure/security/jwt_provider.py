@@ -2,9 +2,12 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import time
 from typing import Dict, Optional
 from src.domain.ports import ITokenProvider
+
+logger = logging.getLogger(__name__)
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -69,5 +72,6 @@ class HmacJwtProvider(ITokenProvider):
                 return None
 
             return payload
-        except Exception:
+        except (ValueError, TypeError, KeyError, UnicodeDecodeError) as exc:
+            logger.debug("Token JWT inválido o corrupto: %s", exc)
             return None

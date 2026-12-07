@@ -116,6 +116,7 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             step1_resp = self.session.get(self.REWARD_CHECK_URL, params=params, timeout=15)
         except Exception as exc:
+            logger.warning("Error de red en Paso 1 (%s): %s", clean_code, exc)
             return RedeemResult(
                 coupon_code=clean_code,
                 account_pid=clean_pid,
@@ -158,6 +159,7 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             post_resp = self.session.post(self.CLAIM_POST_URL, json=params, timeout=15)
         except Exception as exc:
+            logger.warning("Error de red en Paso 2 (%s): %s", clean_code, exc)
             return RedeemResult(
                 coupon_code=clean_code,
                 account_pid=clean_pid,
@@ -183,8 +185,8 @@ class NetmarbleClient(ICouponRedeemer):
             try:
                 post_resp = self.session.post(self.CLAIM_POST_URL, data=params, timeout=15)
                 post_data = self._safe_json(post_resp)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Fallback form-urlencoded en POST /api/coupon falló: %s", exc)
 
         post_eval = self._evaluate_netmarble_payload(post_data, post_resp.status_code, clean_code, clean_pid)
 
@@ -211,7 +213,8 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             data = response.json()
             return data if isinstance(data, dict) else {"raw": str(data)}
-        except Exception:
+        except Exception as exc:
+            logger.debug("Respuesta no JSON de Netmarble (HTTP %s): %s", response.status_code, exc)
             return {"raw": response.text[:300]}
 
     @classmethod

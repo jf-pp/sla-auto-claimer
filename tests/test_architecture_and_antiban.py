@@ -10,6 +10,8 @@ from src.domain.ports import ICouponRedeemer, IVideoProvider
 from src.infrastructure.database.sqlite_repo import SQLiteRepository
 from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 
+SYNTHETIC_PID_PRIMARY = "00001111222233334444555566667777"
+
 
 class FakeVideoProvider(IVideoProvider):
     def __init__(self, video: VideoMetadata, recent_videos: Optional[List[VideoMetadata]] = None) -> None:
@@ -130,7 +132,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_sla.db")
             repo = SQLiteRepository(db_path=db_path)
-            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            acc_service = AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             # Agregar una segunda cuenta para probar soporte multi-cuenta y descarte global de expirados
             acc_service.upsert_account(
@@ -171,8 +173,8 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             self.assertEqual(
                 fake_nm.calls,
                 [
-                    ("4406E06539DD4EB1B8764B08A675A43F", "HUNT3RGU1DE"),
-                    ("4406E06539DD4EB1B8764B08A675A43F", "EXPIREDCODE99"),
+                    (SYNTHETIC_PID_PRIMARY, "HUNT3RGU1DE"),
+                    (SYNTHETIC_PID_PRIMARY, "EXPIREDCODE99"),
                     ("9999AAAA8888BBBB7777CCCC6666DDDD", "HUNT3RGU1DE"),
                 ],
             )
@@ -189,7 +191,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_cb.db")
             repo = SQLiteRepository(db_path=db_path)
-            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             video = VideoMetadata(
                 video_id="VID_002",
@@ -229,7 +231,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             "resultData": {"rewardTitle": "Custom Draw Ticket x10"},
         }
         res = NetmarbleClient._evaluate_netmarble_payload(
-            payload, 200, "NOVUDCOUP", "4406E06539DD4EB1B8764B08A675A43F"
+            payload, 200, "NOVUDCOUP", SYNTHETIC_PID_PRIMARY
         )
         self.assertEqual(res.status, ClaimStatus.SUCCESS)
         self.assertEqual(res.reward_name, "Ticket de Selección Personalizada x10")
@@ -241,7 +243,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             "errorMessage": "해당 쿠폰의 교환 횟수를 초과하였습니다.",
         }
         res_used = NetmarbleClient._evaluate_netmarble_payload(
-            used_payload, 400, "HUNT3RGU1DE", "4406E06539DD4EB1B8764B08A675A43F"
+            used_payload, 400, "HUNT3RGU1DE", SYNTHETIC_PID_PRIMARY
         )
         self.assertEqual(res_used.status, ClaimStatus.ALREADY_USED)
         self.assertEqual(
@@ -256,7 +258,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             "errorMessage": "잘못된 쿠폰 번호입니다. 쿠폰을 다시 확인한 후 입력해 주세요.",
         }
         res_invalid = NetmarbleClient._evaluate_netmarble_payload(
-            invalid_payload, 400, "FAKECODE", "4406E06539DD4EB1B8764B08A675A43F"
+            invalid_payload, 400, "FAKECODE", SYNTHETIC_PID_PRIMARY
         )
         self.assertEqual(res_invalid.status, ClaimStatus.INVALID)
         self.assertEqual(
@@ -285,7 +287,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_accounts.db")
             repo = SQLiteRepository(db_path=db_path)
-            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            acc_service = AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             # 1. Validación Anti-Ban de formato PID (debe rechazar nombres cortos o inválidos)
             with self.assertRaises(ValueError):
@@ -299,7 +301,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
 
             updated = acc_service.update_account(
                 account_id=acc_id,
-                pid="4406E06539DD4EB1B8764B08A675A43F",
+                pid=SYNTHETIC_PID_PRIMARY,
                 alias="Cuenta Monarca Principal",
                 lang_cd="EN_US",
                 is_active=True,
@@ -347,7 +349,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_video_select.db")
             repo = SQLiteRepository(db_path=db_path)
-            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             other_game_video = VideoMetadata(
                 video_id="OTHERGAME01",
@@ -395,8 +397,8 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             self.assertEqual(
                 fake_nm.calls,
                 [
-                    ("4406E06539DD4EB1B8764B08A675A43F", "DECEMBERSLA"),
-                    ("4406E06539DD4EB1B8764B08A675A43F", "WINTER2026"),
+                    (SYNTHETIC_PID_PRIMARY, "DECEMBERSLA"),
+                    (SYNTHETIC_PID_PRIMARY, "WINTER2026"),
                 ],
             )
 
@@ -409,7 +411,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_search.db")
             repo = SQLiteRepository(db_path=db_path)
-            AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             video = VideoMetadata(
                 video_id="VID_SEARCH",
@@ -467,7 +469,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = os.path.join(tmpdir, "test_catchup.db")
             repo = SQLiteRepository(db_path=db_path)
-            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            acc_service = AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             # 1. Cuenta Principal reclama 3 códigos (2 activos, 1 expirado)
             video = VideoMetadata(
@@ -504,7 +506,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
 
             # Verificar que AccountSummary detecta exactamente 2 códigos pendientes para Cuenta B (excluye DEADCODE3)
             summaries = {s.account.pid: s for s in acc_service.list_account_summaries()}
-            self.assertEqual(summaries["4406E06539DD4EB1B8764B08A675A43F"].pending_known_codes_count, 0)
+            self.assertEqual(summaries[SYNTHETIC_PID_PRIMARY].pending_known_codes_count, 0)
             self.assertEqual(summaries[acc_b.pid].pending_known_codes_count, 2)
 
             # Verificar que suggest_codes informa en qué cuenta activa sigue pendiente cada código
@@ -560,7 +562,7 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
                 default_admin_username="admin",
                 default_admin_password="admin_password_123",
             )
-            acc_service = AccountService(repo=repo, default_pid="4406E06539DD4EB1B8764B08A675A43F")
+            acc_service = AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
 
             # 2. Login del ADMIN y creación de un usuario PLAYER ('juan')
             with self.assertRaises(AuthenticationError):
@@ -602,11 +604,11 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
 
             # Juan NO puede editar, pausar, borrar ni sobrescribir la cuenta del ADMIN
             with self.assertRaises(AuthorizationError):
-                acc_service.upsert_account(pid="4406E06539DD4EB1B8764B08A675A43F", alias="Robada", actor=juan_actor)
+                acc_service.upsert_account(pid=SYNTHETIC_PID_PRIMARY, alias="Robada", actor=juan_actor)
             with self.assertRaises(AuthorizationError):
-                acc_service.set_account_active("4406E06539DD4EB1B8764B08A675A43F", False, actor=juan_actor)
+                acc_service.set_account_active(SYNTHETIC_PID_PRIMARY, False, actor=juan_actor)
             with self.assertRaises(AuthorizationError):
-                acc_service.remove_account("4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor)
+                acc_service.remove_account(SYNTHETIC_PID_PRIMARY, actor=juan_actor)
 
             # 5. Al ejecutar canjes como PLAYER, SOLO se canjea en la cuenta de Juan (0 peticiones a la del ADMIN)
             video = VideoMetadata(
@@ -632,12 +634,78 @@ class TestLayeredArchitectureAndAntiBan(unittest.TestCase):
             # Juan tampoco puede hacer catch-up sobre la cuenta del ADMIN
             with self.assertRaises(AuthorizationError):
                 claim_service.catch_up_account_with_known_codes(
-                    "4406E06539DD4EB1B8764B08A675A43F", actor=juan_actor
+                    SYNTHETIC_PID_PRIMARY, actor=juan_actor
                 )
 
             # 6. Verificar que el ADMIN tiene auditoría registrada
             audits = auth_service.list_audit_logs(admin_actor)
             self.assertGreaterEqual(len(audits), 3)
+
+    def test_no_default_account_created_without_default_pid(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_no_default.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid=None)
+            self.assertEqual(acc_service.list_accounts(only_active=False), [])
+
+            # También si SLA_DEFAULT_PID es inválido, no debe registrarse ni fallar el arranque
+            acc_service_invalid = AccountService(repo=repo, default_pid="INVALID_PID")
+            self.assertEqual(acc_service_invalid.list_accounts(only_active=False), [])
+
+    def test_domain_exceptions_hierarchy_and_service_errors(self):
+        from src.domain import exceptions as dom_exc
+        from src.domain import rbac as dom_rbac
+
+        self.assertIs(dom_rbac.AuthenticationError, dom_exc.AuthenticationError)
+        self.assertIs(dom_rbac.AuthorizationError, dom_exc.AuthorizationError)
+        for cls in (
+            dom_exc.ValidationError,
+            dom_exc.NotFoundError,
+            dom_exc.ConflictError,
+            dom_exc.AuthenticationError,
+            dom_exc.AuthorizationError,
+        ):
+            self.assertTrue(issubclass(cls, dom_exc.DomainError))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "test_exc.db")
+            repo = SQLiteRepository(db_path=db_path)
+            acc_service = AccountService(repo=repo, default_pid=SYNTHETIC_PID_PRIMARY)
+            second = acc_service.upsert_account(
+                pid="11112222333344445555666677778888",
+                alias="Secundaria",
+            )
+            assert second.id is not None
+
+            with self.assertRaises(dom_exc.ValidationError):
+                acc_service.upsert_account(pid="BAD_PID", alias="Mala")
+            with self.assertRaises(dom_exc.NotFoundError):
+                acc_service.update_account(account_id=99999, pid=SYNTHETIC_PID_PRIMARY, alias="NoExiste")
+            with self.assertRaises(dom_exc.ConflictError):
+                acc_service.update_account(account_id=second.id, pid=SYNTHETIC_PID_PRIMARY, alias="Duplicada")
+
+    def test_scheduler_loop_survives_unexpected_exception(self):
+        from src.application.scheduler_service import SchedulerService
+
+        class FailingClaimService:
+            def __init__(self) -> None:
+                self.is_running = False
+                self.calls = 0
+
+            def sync_and_claim_from_youtube(self, force_recheck_video: bool = False):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RuntimeError("Fallo transitorio simulado")
+                scheduler.stop()
+
+        fake_claim = FailingClaimService()
+        scheduler = SchedulerService(claim_service=fake_claim, interval_hours=1.0, jitter_minutes=0.0)
+        scheduler.enabled = True
+        scheduler._schedule_next_timestamp = lambda: 0.0  # type: ignore[method-assign]
+        scheduler._loop()
+
+        self.assertEqual(fake_claim.calls, 2)
+        self.assertFalse(scheduler.enabled)
 
 
 if __name__ == "__main__":

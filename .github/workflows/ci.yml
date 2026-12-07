@@ -1,0 +1,32 @@
+name: CI Quality & Architecture Audit
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (if declared)
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ] && grep -Eqv '^\s*(#|$)' requirements.txt; then
+            pip install -r requirements.txt
+          elif [ -f pyproject.toml ]; then
+            pip install -e .
+          fi
+
+      - name: Run unit tests and AST architecture audit
+        run: python -m unittest discover -s tests -v
