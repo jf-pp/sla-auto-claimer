@@ -1,3 +1,4 @@
+import re
 from typing import Dict
 
 
@@ -100,7 +101,6 @@ class ResponseTranslator:
         for eng, esp in cls.REWARD_TRANSLATIONS.items():
             if eng.lower() in translated.lower():
                 # Reemplazar conservando sufijos como "x10" o "+500"
-                import re
                 translated = re.sub(re.escape(eng), esp, translated, flags=re.IGNORECASE)
         return translated
 

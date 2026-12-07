@@ -1,10 +1,11 @@
 import logging
 import re
 from typing import Dict, List, Optional
+from src.application.audit_helper import record_audit_entry
 from src.domain.entities import ActorContext, AuditEntry, User
+from src.domain.exceptions import AuthenticationError, ConflictError, NotFoundError, ValidationError
 from src.domain.ports import IPasswordHasher, IStorageRepository, ITokenProvider
 from src.domain.rbac import (
-    AuthenticationError,
     Permission,
     ROLE_PERMISSIONS,
     Role,
@@ -83,19 +84,7 @@ class AuthService:
         }
 
     def record_audit(self, actor: ActorContext, action: str, target: str = "", detail: str = "") -> None:
-        try:
-            self.repo.save_audit_entry(
-                AuditEntry(
-                    actor_user_id=actor.user_id,
-                    actor_username=actor.username,
-                    actor_role=actor.role.value,
-                    action=action,
-                    target=target,
-                    detail=detail,
-                )
-            )
-        except Exception as exc:
-            logger.warning("No se pudo guardar registro de auditoría: %s", exc)
+        record_audit_entry(self.repo, actor, action=action, target=target, detail=detail)
 
     def login(self, username: str, password: str) -> Dict:
         clean_user = (username or "").strip()
@@ -142,16 +131,16 @@ class AuthService:
         actor.require_permission(Permission.USERS_MANAGE)
         clean_username = (username or "").strip()
         if not self.USERNAME_RE.fullmatch(clean_username):
-            raise ValueError("El nombre de usuario debe tener 3–32 caracteres (letras, números, _, ., -).")
+            raise ValidationError("El nombre de usuario debe tener 3–32 caracteres (letras, números, _, ., -).")
         if not password or len(password) < 6:
-            raise ValueError("La contraseña debe tener al menos 6 caracteres.")
+            raise ValidationError("La contraseña debe tener al menos 6 caracteres.")
         if self.repo.get_user_by_username(clean_username):
-            raise ValueError(f"El usuario '{clean_username}' ya existe.")
+            raise ConflictError(f"El usuario '{clean_username}' ya existe.")
 
         try:
             parsed_role = Role(role.strip().upper())
         except ValueError:
-            raise ValueError(f"Rol inválido '{role}'. Roles permitidos: ADMIN, PLAYER.")
+            raise ValidationError(f"Rol inválido '{role}'. Roles permitidos: ADMIN, PLAYER.")
 
         pw_hash = self.password_hasher.hash_password(password)
         created = self.repo.create_user(
@@ -174,17 +163,17 @@ class AuthService:
         actor.require_permission(Permission.USERS_MANAGE)
         target = self.repo.get_user_by_id(user_id)
         if not target:
-            raise ValueError(f"Usuario con ID {user_id} no encontrado.")
+            raise NotFoundError(f"Usuario con ID {user_id} no encontrado.")
         try:
             parsed_role = Role(new_role.strip().upper())
         except ValueError:
-            raise ValueError(f"Rol inválido '{new_role}'. Roles permitidos: ADMIN, PLAYER.")
+            raise ValidationError(f"Rol inválido '{new_role}'. Roles permitidos: ADMIN, PLAYER.")
 
         # Impedir degradar al último ADMIN activo del sistema
         if target.role == Role.ADMIN and parsed_role != Role.ADMIN:
             active_admins = [u for u in self.repo.get_users() if u.role == Role.ADMIN and u.is_active]
             if len(active_admins) <= 1:
-                raise ValueError("No puedes cambiar el rol del último administrador activo del sistema.")
+                raise ValidationError("No puedes cambiar el rol del último administrador activo del sistema.")
 
         self.repo.update_user_role(user_id, parsed_role)
         updated = self.repo.get_user_by_id(user_id) or target
@@ -200,13 +189,13 @@ class AuthService:
         actor.require_permission(Permission.USERS_MANAGE)
         target = self.repo.get_user_by_id(user_id)
         if not target:
-            raise ValueError(f"Usuario con ID {user_id} no encontrado.")
+            raise NotFoundError(f"Usuario con ID {user_id} no encontrado.")
         if not is_active and target.id == actor.user_id:
-            raise ValueError("No puedes desactivar tu propia cuenta de usuario.")
+            raise ValidationError("No puedes desactivar tu propia cuenta de usuario.")
         if not is_active and target.role == Role.ADMIN:
             active_admins = [u for u in self.repo.get_users() if u.role == Role.ADMIN and u.is_active]
             if len(active_admins) <= 1:
-                raise ValueError("No puedes desactivar al último administrador activo.")
+                raise ValidationError("No puedes desactivar al último administrador activo.")
 
         self.repo.toggle_user(user_id, is_active)
         updated = self.repo.get_user_by_id(user_id) or target
@@ -225,7 +214,7 @@ class AuthService:
         if not self.password_hasher.verify_password(current_password or "", user.password_hash):
             raise AuthenticationError("La contraseña actual es incorrecta.")
         if not new_password or len(new_password) < 6:
-            raise ValueError("La nueva contraseña debe tener al menos 6 caracteres.")
+            raise ValidationError("La nueva contraseña debe tener al menos 6 caracteres.")
         new_hash = self.password_hasher.hash_password(new_password)
         self.repo.update_user_password(actor.user_id, new_hash)
         self.record_audit(actor, action="AUTH_PASSWORD_CHANGE", target=actor.username, detail="Contraseña actualizada")

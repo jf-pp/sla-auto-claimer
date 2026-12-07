@@ -1,7 +1,10 @@
 import hashlib
 import hmac
+import logging
 import secrets
 from src.domain.ports import IPasswordHasher
+
+logger = logging.getLogger(__name__)
 
 
 class PBKDF2PasswordHasher(IPasswordHasher):
@@ -35,5 +38,6 @@ class PBKDF2PasswordHasher(IPasswordHasher):
             expected_dk = bytes.fromhex(parts[3])
             computed_dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
             return hmac.compare_digest(computed_dk, expected_dk)
-        except Exception:
+        except (ValueError, TypeError) as exc:
+            logger.debug("Formato de hash inválido: %s", exc)
             return False

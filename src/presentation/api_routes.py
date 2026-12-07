@@ -10,7 +10,14 @@ from src.application.auth_service import AuthService
 from src.application.claim_service import AutoClaimService
 from src.application.scheduler_service import SchedulerService
 from src.domain.entities import ActorContext
-from src.domain.rbac import AuthenticationError, AuthorizationError, Permission
+from src.domain.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
+from src.domain.rbac import Permission
 from src.domain.translations import ResponseTranslator
 
 
@@ -199,7 +206,7 @@ def create_web_app(
             return {"status": "UPDATED", "message": "Contraseña actualizada correctamente."}
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc))
-        except ValueError as exc:
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     # --- Endpoints de Administración de Usuarios y Auditoría (Solo ADMIN) ---
@@ -220,7 +227,9 @@ def create_web_app(
             return auth_service.create_user(actor, payload.username, payload.password, payload.role)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
-        except ValueError as exc:
+        except ConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.patch("/users/{user_id}/role")
@@ -235,7 +244,9 @@ def create_web_app(
             return auth_service.update_user_role(actor, user_id, payload.role)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
-        except ValueError as exc:
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.patch("/users/{user_id}/toggle")
@@ -250,7 +261,9 @@ def create_web_app(
             return auth_service.toggle_user(actor, user_id, payload.is_active)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
-        except ValueError as exc:
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.get("/audit")
@@ -427,7 +440,7 @@ def create_web_app(
             return asdict(acc)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
-        except ValueError as exc:
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.put("/accounts/{account_id}")
@@ -449,7 +462,11 @@ def create_web_app(
             return asdict(acc)
         except AuthorizationError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
-        except ValueError as exc:
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @router.patch("/accounts/{pid}")

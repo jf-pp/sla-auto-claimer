@@ -1,4 +1,5 @@
 import argparse
+import logging
 import os
 import secrets
 import threading
@@ -30,6 +31,8 @@ from src.presentation.cli import (
     run_cli_user_role,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _load_local_env(env_path: str = ".env") -> None:
     """Carga variables desde el archivo local .env (ignorado por Git) si existe."""
@@ -46,8 +49,8 @@ def _load_local_env(env_path: str = ".env") -> None:
                 val = val.strip().strip('"').strip("'")
                 if key and key not in os.environ:
                     os.environ[key] = val
-    except Exception:
-        pass
+    except OSError as exc:
+        logger.warning("No se pudo leer el archivo '%s': %s", env_path, exc)
 
 
 def _resolve_jwt_secret(db_path: str) -> str:
@@ -63,16 +66,16 @@ def _resolve_jwt_secret(db_path: str) -> str:
                 saved = f.read().strip()
                 if len(saved) >= 16:
                     return saved
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("No se pudo leer la clave JWT local '%s': %s", secret_file, exc)
 
     generated = secrets.token_hex(32)
     try:
         os.makedirs(os.path.dirname(secret_file), exist_ok=True)
         with open(secret_file, "w", encoding="utf-8") as f:
             f.write(generated)
-    except Exception:
-        pass
+    except OSError as exc:
+        logger.warning("No se pudo persistir la clave JWT local '%s': %s", secret_file, exc)
     return generated
 
 
@@ -81,7 +84,7 @@ def build_application_container(db_path: str = "data/sla_claimer.db"):
     Conecta Infraestructura -> Dominio -> Aplicación -> Presentación.
     """
     _load_local_env()
-    default_pid = os.getenv("SLA_DEFAULT_PID", "4406E06539DD4EB1B8764B08A675A43F")
+    default_pid = os.getenv("SLA_DEFAULT_PID", "").strip()
     channel_url = os.getenv("SLA_YOUTUBE_CHANNEL", "https://www.youtube.com/@NomidorLeveling/videos")
     admin_user = os.getenv("SLA_ADMIN_USER", "admin")
     admin_password = os.getenv("SLA_ADMIN_PASSWORD", "admin123")
@@ -114,6 +117,10 @@ def build_application_container(db_path: str = "data/sla_claimer.db"):
 
 
 def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
     parser = argparse.ArgumentParser(
         description="SLA Auto-Claimer — Sistema por capas Anti-Ban con RBAC para Solo Leveling: ARISE"
     )

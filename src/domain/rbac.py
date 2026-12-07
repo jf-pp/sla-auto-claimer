@@ -1,5 +1,6 @@
 from enum import Enum
 from typing import Dict, FrozenSet
+from src.domain import exceptions as _exceptions
 
 
 class Role(str, Enum):
@@ -40,11 +41,5 @@ ROLE_PERMISSIONS: Dict[Role, FrozenSet[Permission]] = {
 }
 
 
-class AuthenticationError(ValueError):
-    """Error de dominio cuando las credenciales o el token de sesión son inválidos."""
-    pass
-
-
-class AuthorizationError(PermissionError):
-    """Error de dominio cuando el actor no posee el permiso o propiedad sobre el recurso."""
-    pass
+AuthenticationError = _exceptions.AuthenticationError
+AuthorizationError = _exceptions.AuthorizationError
