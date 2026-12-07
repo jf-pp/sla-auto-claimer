@@ -1,9 +1,12 @@
 from datetime import datetime, timedelta
+import logging
 import random
 import threading
 import time
 from typing import Optional
 from src.application.claim_service import AutoClaimService
+
+logger = logging.getLogger(__name__)
 
 
 class SchedulerService:
@@ -66,4 +69,7 @@ class SchedulerService:
                 break
 
             if not self.claim_service.is_running:
-                self.claim_service.sync_and_claim_from_youtube(force_recheck_video=False)
+                try:
+                    self.claim_service.sync_and_claim_from_youtube(force_recheck_video=False)
+                except Exception:
+                    logger.exception("Error inesperado durante la ejecución programada del scheduler.")
