@@ -5,6 +5,7 @@ from typing import Callable, Dict, Optional, Tuple
 import requests
 from src.domain.entities import ClaimStatus, PlayerAccount, RedeemResult
 from src.domain.ports import ICouponRedeemer
+from src.domain.translations import ResponseTranslator
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,7 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             step1_resp = self.session.get(self.REWARD_CHECK_URL, params=params, timeout=15)
         except Exception as exc:
+            logger.warning("Error de red en Paso 1 (%s): %s", clean_code, exc)
             return RedeemResult(
                 coupon_code=clean_code,
                 account_pid=clean_pid,
@@ -157,6 +159,7 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             post_resp = self.session.post(self.CLAIM_POST_URL, json=params, timeout=15)
         except Exception as exc:
+            logger.warning("Error de red en Paso 2 (%s): %s", clean_code, exc)
             return RedeemResult(
                 coupon_code=clean_code,
                 account_pid=clean_pid,
@@ -182,8 +185,8 @@ class NetmarbleClient(ICouponRedeemer):
             try:
                 post_resp = self.session.post(self.CLAIM_POST_URL, data=params, timeout=15)
                 post_data = self._safe_json(post_resp)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Fallback form-urlencoded en POST /api/coupon falló: %s", exc)
 
         post_eval = self._evaluate_netmarble_payload(post_data, post_resp.status_code, clean_code, clean_pid)
 
@@ -210,7 +213,8 @@ class NetmarbleClient(ICouponRedeemer):
         try:
             data = response.json()
             return data if isinstance(data, dict) else {"raw": str(data)}
-        except Exception:
+        except Exception as exc:
+            logger.debug("Respuesta no JSON de Netmarble (HTTP %s): %s", response.status_code, exc)
             return {"raw": response.text[:300]}
 
     @classmethod
@@ -257,6 +261,8 @@ class NetmarbleClient(ICouponRedeemer):
             ).strip()
 
         combined_text = f"{error_code} {error_msg}".lower()
+        translated_msg = ResponseTranslator.translate_message(error_msg)
+        translated_reward = ResponseTranslator.translate_reward(reward_name)
 
         # 1. CASO ÉXITO:
         # Netmarble devuelve {"httpStatus": 200, "errorCode": 200, "errorMessage": "SUCCESS", "resultData": ...}
@@ -269,12 +275,30 @@ class NetmarbleClient(ICouponRedeemer):
                 coupon_code=coupon_code,
                 account_pid=account_pid,
                 status=ClaimStatus.SUCCESS,
-                reward_name=reward_name or "Recompensa de cupón",
+                reward_name=translated_reward or "Recompensa de cupón",
                 raw_code=error_code,
                 message="¡Recompensa reclamada con éxito y enviada al buzón!",
             )
 
-        # 2. Caso Código ya utilizado por esta cuenta (Incluye términos en coreano de Netmarble: 초과, 이미, 사용)
+        # 2. Caso Código Inválido / No existe (Evaluar ANTES que ALREADY_USED porque Netmarble devuelve errorCode 24004
+        # con el texto "잘못된 쿠폰 번호입니다" cuando el código es incorrecto/inexistente!)
+        if any(
+            kw in combined_text
+            for kw in (
+                "invalid", "not found", "inválido", "invalido", "no existe",
+                "incorrect", "24001", "유효하지", "잘못된", "존재하지", "쿠폰 번호를 확인",
+            )
+        ):
+            return RedeemResult(
+                coupon_code=coupon_code,
+                account_pid=account_pid,
+                status=ClaimStatus.INVALID,
+                raw_code=error_code,
+                message=translated_msg or "Código de cupón inválido o inexistente.",
+                is_globally_dead_code=True,
+            )
+
+        # 3. Caso Código ya utilizado por esta cuenta (Incluye términos en coreano de Netmarble: 초과, 이미, 사용)
         if any(
             kw in combined_text
             for kw in (
@@ -287,12 +311,12 @@ class NetmarbleClient(ICouponRedeemer):
                 coupon_code=coupon_code,
                 account_pid=account_pid,
                 status=ClaimStatus.ALREADY_USED,
-                reward_name=reward_name,
+                reward_name=translated_reward,
                 raw_code=error_code,
-                message=error_msg or "Este código ya fue reclamado anteriormente en esta cuenta.",
+                message=translated_msg or "Este código ya fue reclamado anteriormente en esta cuenta.",
             )
 
-        # 3. Caso Código Expirado / Caducado (Incluye términos en coreano: 기간, 만료, 종료)
+        # 4. Caso Código Expirado / Caducado (Incluye términos en coreano: 기간, 만료, 종료)
         if any(
             kw in combined_text
             for kw in (
@@ -305,11 +329,11 @@ class NetmarbleClient(ICouponRedeemer):
                 account_pid=account_pid,
                 status=ClaimStatus.EXPIRED,
                 raw_code=error_code,
-                message=error_msg or "El período de canje de este código ha expirado.",
+                message=translated_msg or "El período de canje de este código ha expirado.",
                 is_globally_dead_code=True,
             )
 
-        # 4. Caso PID / Cuenta de usuario inválida (Incluye términos en coreano: 회원번호, 회원, 계정)
+        # 5. Caso PID / Cuenta de usuario inválida (Incluye términos en coreano: 회원번호, 회원, 계정)
         if any(
             kw in combined_text
             for kw in (
@@ -322,25 +346,8 @@ class NetmarbleClient(ICouponRedeemer):
                 account_pid=account_pid,
                 status=ClaimStatus.INVALID_PID,
                 raw_code=error_code,
-                message=error_msg or "El ID de cuenta (PID) no es válido en Netmarble.",
+                message=translated_msg or "El ID de cuenta (PID) no es válido en Netmarble.",
                 should_trip_circuit_breaker=True,
-            )
-
-        # 5. Caso Código Inválido / No existe (Incluye términos en coreano: 유효하지, 확인, 잘못된, 존재하지)
-        if any(
-            kw in combined_text
-            for kw in (
-                "invalid", "not found", "inválido", "invalido", "no existe",
-                "incorrect", "24001", "404", "400", "유효하지", "잘못된", "존재하지", "쿠폰 번호를 확인",
-            )
-        ):
-            return RedeemResult(
-                coupon_code=coupon_code,
-                account_pid=account_pid,
-                status=ClaimStatus.INVALID,
-                raw_code=error_code,
-                message=error_msg or "Código de cupón inválido o inexistente.",
-                is_globally_dead_code=True,
             )
 
         # 6. Si viene un código de error desconocido o bloqueo
@@ -350,7 +357,7 @@ class NetmarbleClient(ICouponRedeemer):
                 account_pid=account_pid,
                 status=ClaimStatus.INVALID if http_status == 400 else ClaimStatus.ERROR,
                 raw_code=error_code,
-                message=error_msg or f"Respuesta inesperada de Netmarble (Código {error_code})",
+                message=translated_msg or f"Respuesta inesperada de Netmarble (Código {error_code})",
                 should_trip_circuit_breaker=(http_status in (403, 429, 503)),
             )
 
@@ -358,7 +365,7 @@ class NetmarbleClient(ICouponRedeemer):
             coupon_code=coupon_code,
             account_pid=account_pid,
             status=ClaimStatus.SUCCESS,
-            reward_name=reward_name or "Recompensa de cupón",
+            reward_name=translated_reward or "Recompensa de cupón",
             raw_code=error_code,
-            message=error_msg or "Código procesado correctamente.",
+            message=translated_msg or "Código procesado correctamente.",
         )

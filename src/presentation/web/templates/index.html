@@ -35,14 +35,64 @@
       border: 1px solid rgba(124, 58, 237, 0.28);
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
     }
-    .glow-border:hover {
-      border-color: rgba(56, 189, 248, 0.6);
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.2);
-    }
   </style>
 </head>
 <body class="min-h-screen p-4 md:p-8">
-  <div class="max-w-7xl mx-auto space-y-6">
+
+  <!-- PANTALLA DE INICIO DE SESIÓN (Solo visible cuando SLA_AUTH_ENABLED=true) -->
+  <div id="loginOverlay" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-md">
+    <div class="glass-card rounded-2xl p-8 w-full max-w-md space-y-6 border-violet-500/50">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-violet-600 to-sky-500 flex items-center justify-center shadow-lg shadow-violet-600/30 font-bold text-2xl">
+          SLA
+        </div>
+        <h2 class="text-xl font-bold text-white">Solo Leveling: ARISE — Acceso</h2>
+        <p class="text-xs text-slate-400">Inicia sesión con tu cuenta (<span class="text-violet-300">ADMIN</span> o <span class="text-sky-300">PLAYER</span>)</p>
+      </div>
+      <form onsubmit="submitLogin(event)" class="space-y-4">
+        <div>
+          <label class="text-xs text-slate-300">Usuario</label>
+          <input id="loginUsername" type="text" required autocomplete="username" placeholder="Ej: admin"
+            class="w-full mt-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-300">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full mt-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+        </div>
+        <p id="loginErrorMsg" class="hidden text-xs text-rose-400 bg-rose-950/60 border border-rose-500/40 rounded-lg px-3 py-2"></p>
+        <button id="btnLoginSubmit" type="submit"
+          class="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
+          🔐 Iniciar Sesión
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CAMBIAR CONTRASEÑA -->
+  <div id="changePasswordModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass-card rounded-2xl p-6 w-full max-w-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-white">🔑 Cambiar mi Contraseña</h3>
+        <button type="button" onclick="closePasswordModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <form onsubmit="submitChangePassword(event)" class="space-y-3">
+        <div>
+          <label class="text-xs text-slate-400">Contraseña actual</label>
+          <input id="pwCurrent" type="password" required class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-400">Nueva contraseña (mín. 6 caracteres)</label>
+          <input id="pwNew" type="password" required minlength="6" class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <button type="submit" class="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">
+          Guardar nueva contraseña
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appMainContainer" class="max-w-7xl mx-auto space-y-6">
 
     <!-- ENCABEZADO -->
     <header class="glass-card rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -51,11 +101,12 @@
           SLA
         </div>
         <div>
-          <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
             <h1 class="text-2xl font-bold tracking-wide text-white">Solo Leveling: ARISE — Auto-Claimer</h1>
             <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               Escudo Anti-Ban Activo
             </span>
+            <span id="userRoleBadge" class="hidden px-2.5 py-0.5 text-xs font-semibold rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40"></span>
           </div>
           <p class="text-sm text-slate-400 mt-0.5">
             Arquitectura por Capas • Fuente: <a href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="text-sky-400 hover:underline">@NomidorLeveling</a> • Portal: <a href="https://coupon.netmarble.com/sololv" target="_blank" class="text-violet-400 hover:underline">coupon.netmarble.com/sololv</a>
@@ -63,12 +114,18 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3">
-        <button id="btnPreviewYoutube" onclick="previewYoutube()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
-          🔍 Ver Último Video
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btnLoadVideosHeader" onclick="loadChannelVideos(true)" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-sm font-medium transition">
+          📋 Elegir Video del Canal
         </button>
         <button id="btnSyncClaim" onclick="triggerSync(false)" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 text-white font-semibold text-sm shadow-lg shadow-violet-600/30 transition">
           ⚡ Buscar y Reclamar Códigos Nuevos
+        </button>
+        <button id="btnOpenPasswordModal" onclick="openPasswordModal()" class="hidden px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium" title="Cambiar contraseña">
+          🔑
+        </button>
+        <button id="btnLogout" onclick="logoutSession()" class="hidden px-3 py-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-700/60 text-xs font-semibold">
+          Salir
         </button>
       </div>
     </header>
@@ -107,35 +164,55 @@
       <div class="glass-card rounded-2xl p-5">
         <span class="text-xs uppercase tracking-wider text-slate-400">Cuentas Configuradas</span>
         <p id="statAccounts" class="text-3xl font-bold text-sky-400 mt-1">1 / 1</p>
-        <p class="text-xs text-slate-400 mt-1">Soporte multi-cuenta habilitado</p>
+        <p class="text-xs text-slate-400 mt-1">Gestor Multi-Cuenta Activo</p>
       </div>
     </section>
 
-    <!-- GRID PRINCIPAL: IZQUIERDA (VIDEO + CONSOLA + MANUAL) / DERECHA (CUENTAS + SCHEDULER) -->
+    <!-- GRID PRINCIPAL: IZQUIERDA (VIDEO + CONSOLA + MANUAL) / DERECHA (GESTOR DE CUENTAS + SCHEDULER) -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
       <!-- COLUMNA IZQUIERDA (2/3) -->
       <div class="lg:col-span-2 space-y-6">
 
-        <!-- ÚLTIMO VIDEO DE @NOMIDORLEVELING -->
+        <!-- SELECTOR DE VIDEOS DE @NOMIDORLEVELING -->
         <div class="glass-card rounded-2xl p-6 space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              📺 Último Video de @NomidorLeveling
-            </h2>
-            <button onclick="triggerSync(true)" class="text-xs text-sky-400 hover:underline">
-              Re-analizar video actual
-            </button>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                📺 Videos de @NomidorLeveling
+              </h2>
+              <p class="text-xs text-slate-400">Elige qué video analizar si el más reciente trata de otro juego (1 sola consulta RSS Anti-Ban).</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnLoadVideos" onclick="loadChannelVideos(true)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700 font-medium transition">
+                📋 Cargar Últimos Videos
+              </button>
+              <button onclick="triggerSync(true)" class="px-3 py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700 transition">
+                ↻ Re-analizar actual
+              </button>
+            </div>
           </div>
 
+          <!-- VIDEO SELECCIONADO / PREVIEW -->
           <div id="videoCardContent" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div>
-                <a id="videoTitle" href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="font-semibold text-sky-300 hover:underline">
-                  Pulsa "Ver Último Video" o "Buscar y Reclamar" para consultar el canal
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span id="videoSelectionBadge" class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                    Último procesado
+                  </span>
+                  <button id="btnResetSelectedVideo" onclick="clearSelectedVideo()" class="hidden text-[11px] text-slate-400 hover:text-white underline">
+                    Volver a automático (último video)
+                  </button>
+                </div>
+                <a id="videoTitle" href="https://www.youtube.com/@NomidorLeveling/videos" target="_blank" class="font-semibold text-sky-300 hover:underline block">
+                  Pulsa "Cargar Últimos Videos" o "Buscar y Reclamar" para consultar el canal
                 </a>
                 <p id="videoMeta" class="text-xs text-slate-400 mt-0.5">Modo: Feed RSS XML + yt-dlp Metadata (0% Scraping HTML)</p>
               </div>
+              <button id="btnClaimSelectedVideo" onclick="triggerSync(false)" class="shrink-0 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-md shadow-violet-600/25 transition">
+                ⚡ Reclamar de este Video
+              </button>
             </div>
             <div>
               <span class="text-xs font-medium text-slate-400">Códigos detectados en la descripción:</span>
@@ -144,28 +221,72 @@
               </div>
             </div>
           </div>
+
+          <!-- LISTA SELECCIONABLE DE VIDEOS RECIENTES DEL CANAL -->
+          <div id="recentVideosSection" class="hidden space-y-2.5 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="recentVideosHeader" class="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                Últimos videos del canal (haz clic para seleccionar)
+              </span>
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input id="filterOnlyWithCodes" type="checkbox" onchange="renderRecentVideosList()" class="rounded bg-slate-900 border-slate-700 text-violet-600" />
+                Mostrar solo videos con códigos
+              </label>
+            </div>
+            <div id="recentVideosList" class="max-h-60 overflow-y-auto space-y-1.5 pr-1"></div>
+          </div>
+
+          <!-- BUSCAR VIDEO ESPECÍFICO POR URL O ID -->
+          <div class="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row gap-2">
+            <input
+              id="customVideoInput"
+              type="text"
+              placeholder="O pega la URL o ID de otro video de YouTube (ej. https://www.youtube.com/watch?v=...)"
+              class="flex-1 px-3.5 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-xs focus:outline-none focus:border-sky-500"
+            />
+            <button
+              id="btnPreviewCustomVideo"
+              onclick="previewCustomVideo()"
+              class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-semibold transition"
+            >
+              🔍 Analizar URL / ID
+            </button>
+          </div>
         </div>
 
         <!-- CANJE MANUAL DE CÓDIGOS -->
-        <div class="glass-card rounded-2xl p-6 space-y-3">
+        <div class="glass-card rounded-2xl p-6 space-y-3 relative z-30">
           <h2 class="text-lg font-bold text-white">🎁 Reclamar Código(s) Manualmente</h2>
           <p class="text-xs text-slate-400">
-            Si encuentras un código en un directo o evento, escríbelo aquí (puedes separar varios por coma o espacio). Se procesará en todas tus cuentas activas con protección Anti-Ban.
+            Si encuentras un código en un directo o evento, escríbelo aquí (puedes separar varios por coma o espacio). El autocompletado te avisará al instante si ya lo tenías reclamado en tu historial.
           </p>
           <div class="flex flex-col sm:flex-row gap-3">
-            <input
-              id="manualCodesInput"
-              type="text"
-              placeholder="Ej: HUNT3RGU1DE, SLARISE2026"
-              class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase focus:outline-none focus:border-violet-500"
-            />
+            <div class="relative flex-1">
+              <input
+                id="manualCodesInput"
+                type="text"
+                autocomplete="off"
+                oninput="onManualCodeInput()"
+                onfocus="onManualCodeInput()"
+                onkeydown="onAutocompleteKeydown(event, 'manual')"
+                placeholder="Ej: HUNT3RGU1DE, SLARISE2026"
+                class="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase focus:outline-none focus:border-violet-500"
+              />
+              <!-- Dropdown de autocompletado sugerido en canje manual -->
+              <div
+                id="manualAutocompleteList"
+                class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl bg-slate-950/95 border border-violet-500/45 shadow-2xl overflow-hidden max-h-64 overflow-y-auto"
+              ></div>
+            </div>
             <button
               onclick="redeemManual()"
-              class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition"
+              class="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition shrink-0"
             >
               Canjear en Cuentas Activas
             </button>
           </div>
+          <!-- Aviso en vivo: indica si el código escrito ya existe en el historial -->
+          <div id="manualCodeStatusHint" class="hidden text-xs rounded-xl px-3.5 py-2 border"></div>
         </div>
 
         <!-- CONSOLA EN VIVO ANTI-BAN -->
@@ -179,46 +300,102 @@
 
       </div>
 
-      <!-- COLUMNA DERECHA (1/3): CUENTAS + AUTO-SCHEDULER -->
+      <!-- COLUMNA DERECHA (1/3): GESTOR AVANZADO DE CUENTAS + AUTO-SCHEDULER -->
       <div class="space-y-6">
 
-        <!-- GESTIÓN DE CUENTAS (1 AHORA, N EN EL FUTURO) -->
+        <!-- GESTOR AVANZADO DE CUENTAS DE JUGADORES -->
         <div class="glass-card rounded-2xl p-6 space-y-4">
-          <div>
-            <h2 class="text-lg font-bold text-white">👤 Cuentas de Jugador (PID)</h2>
-            <p class="text-xs text-slate-400 mt-0.5">
-              Actualmente tienes tu cuenta principal activa. La arquitectura ya soporta agregar más cuentas cuando lo necesites.
-            </p>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-white">👤 Gestor de Cuentas (PID)</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Administra tu cuenta actual o añade futuras cuentas con estadísticas individuales y validación Anti-Ban.
+              </p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="exportAccountsJson()" title="Exportar Backup JSON"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">
+                ⬇ Exportar
+              </button>
+              <label title="Importar Backup JSON"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-violet-300 border border-slate-700 cursor-pointer">
+                ⬆ Importar
+                <input type="file" accept=".json" onchange="importAccountsJson(event)" class="hidden" />
+              </label>
+            </div>
           </div>
 
-          <div id="accountsList" class="space-y-2.5"></div>
+          <!-- LISTA DE TARJETAS DE CUENTAS CON ESTADÍSTICAS -->
+          <div id="accountsList" class="space-y-3 max-h-80 overflow-y-auto pr-1"></div>
 
           <hr class="border-slate-800" />
 
-          <form onsubmit="saveAccount(event)" class="space-y-3">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Agregar / Actualizar Cuenta</h3>
-            <div>
-              <label class="text-xs text-slate-400">Alias / Nombre</label>
-              <input id="accAlias" type="text" placeholder="Ej: Cuenta Principal" required
-                class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+          <!-- FORMULARIO CREAR / EDITAR CUENTA -->
+          <form id="accountForm" onsubmit="saveAccount(event)" class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 id="accountFormTitle" class="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                ➕ Agregar Nueva Cuenta
+              </h3>
+              <button id="btnCancelEdit" type="button" onclick="resetAccountForm()" class="hidden text-xs text-slate-400 hover:text-white">
+                Cancelar edición ✕
+              </button>
             </div>
+
+            <input id="accEditId" type="hidden" value="" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div class="sm:col-span-2">
+                <label class="text-xs text-slate-400">Alias / Nombre del Jugador</label>
+                <input id="accAlias" type="text" placeholder="Ej: Cuenta Principal" required
+                  class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500" />
+              </div>
+              <div>
+                <label class="text-xs text-slate-400">Idioma API</label>
+                <select id="accLang"
+                  class="w-full mt-1 px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-500">
+                  <option value="ES_ES">ES_ES</option>
+                  <option value="EN_US">EN_US</option>
+                  <option value="KO_KR">KO_KR</option>
+                  <option value="JA_JP">JA_JP</option>
+                  <option value="PT_BR">PT_BR</option>
+                </select>
+              </div>
+            </div>
+
             <div>
-              <label class="text-xs text-slate-400">ID de Miembro (PID de Netmarble)</label>
-              <input id="accPid" type="text" placeholder="Ej: 4406E06539DD4EB1B8764B08A675A43F" required
+              <div class="flex items-center justify-between">
+                <label class="text-xs text-slate-400">ID de Miembro (PID de Netmarble)</label>
+                <span id="pidValidationBadge" class="text-[11px] text-slate-500">32 chars Hex</span>
+              </div>
+              <input id="accPid" type="text" oninput="validatePidLive()" placeholder="Ej: 00001111222233334444555566667777" required
                 class="w-full mt-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white uppercase focus:outline-none focus:border-violet-500" />
             </div>
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-violet-600 text-white text-sm font-semibold border border-slate-700 transition">
-              💾 Guardar Cuenta
-            </button>
+
+            <div>
+              <label class="text-xs text-slate-400">Nota / Servidor (Opcional)</label>
+              <input id="accNotes" type="text" placeholder="Ej: Servidor Global - Cuenta F2P"
+                class="w-full mt-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-violet-500" />
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input id="accActive" type="checkbox" checked class="rounded bg-slate-900 border-slate-700 text-violet-600" />
+                Incluir en canjes automáticos
+              </label>
+              <button id="btnSubmitAccount" type="submit"
+                class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-md shadow-violet-600/20 transition">
+                💾 Guardar Cuenta
+              </button>
+            </div>
           </form>
         </div>
 
-        <!-- PROGRAMADOR AUTOMÁTICO -->
-        <div class="glass-card rounded-2xl p-6 space-y-4">
+        <!-- PROGRAMADOR AUTOMÁTICO (Solo ADMIN con scheduler:manage) -->
+        <div id="schedulerCard" class="glass-card rounded-2xl p-6 space-y-4">
           <div class="flex items-center justify-between">
             <div>
               <h2 class="text-lg font-bold text-white">⏱️ Auto-Scheduler</h2>
-              <p class="text-xs text-slate-400">Revisión periódica con Jitter ($\pm$25 min)</p>
+              <p class="text-xs text-slate-400">Revisión periódica con Jitter (±25 min)</p>
             </div>
             <label class="inline-flex items-center cursor-pointer">
               <input id="schedulerToggle" type="checkbox" onchange="toggleScheduler()" class="sr-only peer">
@@ -241,12 +418,66 @@
     </div>
 
     <!-- HISTORIAL DE CÓDIGOS PROCESADOS -->
-    <section class="glass-card rounded-2xl p-6 space-y-4">
-      <div class="flex items-center justify-between">
+    <section id="historySection" class="glass-card rounded-2xl p-6 space-y-4 relative z-20">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-white">📜 Historial de Códigos y Deduplicación Local (SQLite)</h2>
-          <p class="text-xs text-slate-400">Ningún código registrado aquí con estado definitivo volverá a generar peticiones repetidas hacia Netmarble para esa cuenta.</p>
+          <p class="text-xs text-slate-400">Busca cualquier código para confirmar al instante si ya lo reclamaste. Ningún código definitivo volverá a generar peticiones repetidas hacia Netmarble.</p>
         </div>
+        <div class="flex items-center gap-2">
+          <span id="historyFilterLabel" class="text-xs text-sky-400 font-medium">Mostrando: Todas las cuentas</span>
+          <button id="btnClearHistoryFilter" onclick="filterHistoryByAccount(null)" class="hidden px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700">
+            Ver todas ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- BARRA DE BÚSQUEDA CON AUTOCOMPLETADO Y FILTRO DE ESTADO -->
+      <div class="flex flex-col sm:flex-row gap-3">
+        <div class="relative flex-1">
+          <input
+            id="historySearchInput"
+            type="text"
+            autocomplete="off"
+            oninput="onHistorySearchInput()"
+            onfocus="onHistorySearchInput()"
+            onkeydown="onAutocompleteKeydown(event, 'history')"
+            placeholder="🔍 Buscar código en historial (ej. HUNT3RGU1DE, NOVUDCOUP, 25THANNIV)..."
+            class="w-full pl-4 pr-9 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-white text-sm uppercase placeholder:normal-case focus:outline-none focus:border-sky-500"
+          />
+          <button
+            id="btnClearHistorySearch"
+            type="button"
+            onclick="clearHistorySearch()"
+            title="Limpiar búsqueda"
+            class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded bg-slate-800"
+          >
+            ✕
+          </button>
+          <!-- Dropdown de autocompletado sugerido en el buscador -->
+          <div
+            id="historyAutocompleteList"
+            class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl bg-slate-950/95 border border-sky-500/45 shadow-2xl overflow-hidden max-h-64 overflow-y-auto"
+          ></div>
+        </div>
+
+        <select
+          id="historyStatusFilter"
+          onchange="onHistoryStatusFilterChange()"
+          class="px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 text-slate-200 text-xs font-medium focus:outline-none focus:border-sky-500"
+        >
+          <option value="">Todos los estados</option>
+          <option value="SUCCESS">RECLAMADO (Éxito)</option>
+          <option value="ALREADY_USED">YA USADO</option>
+          <option value="EXPIRED">EXPIRADO</option>
+          <option value="INVALID">CÓDIGO INVÁLIDO</option>
+          <option value="ERROR">ERROR</option>
+        </select>
+      </div>
+
+      <div id="historySearchSummary" class="hidden text-xs text-slate-300 flex items-center justify-between px-1">
+        <span id="historySearchCountText"></span>
+        <button onclick="clearHistorySearch()" class="text-sky-400 hover:underline">Limpiar filtros</button>
       </div>
 
       <div class="overflow-x-auto">
@@ -270,9 +501,122 @@
       </div>
     </section>
 
+    <!-- PANEL DE ADMINISTRACIÓN: USUARIOS, ROLES (RBAC) Y AUDITORÍA (Solo ADMIN) -->
+    <section id="adminUsersSection" class="hidden glass-card rounded-2xl p-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-bold text-white">👥 Administración de Usuarios, Roles (RBAC) y Auditoría</h2>
+          <p class="text-xs text-slate-400">
+            Solo visible para <span class="text-violet-300 font-semibold">ADMIN</span>. Cada usuario <span class="text-sky-300 font-semibold">PLAYER</span> solo puede ver y gestionar sus propios PIDs e historial.
+          </p>
+        </div>
+        <button onclick="loadAdminUsersAndAudit()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">
+          ↻ Actualizar usuarios y auditoría
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Lista y creación de usuarios -->
+        <div class="space-y-4">
+          <div id="adminUsersList" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+
+          <form onsubmit="createNewUser(event)" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-violet-300">➕ Crear Nuevo Usuario</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="newUserName" type="text" required placeholder="Usuario (ej. juan)"
+                class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <input id="newUserPass" type="password" required minlength="6" placeholder="Contraseña (mín. 6)"
+                class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <select id="newUserRole" class="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white">
+                <option value="PLAYER">PLAYER (Solo lo suyo)</option>
+                <option value="ADMIN">ADMIN (Control total)</option>
+              </select>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">
+              Crear Usuario
+            </button>
+          </form>
+        </div>
+
+        <!-- Registro de Auditoría -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-sky-300">📋 Auditoría de Acciones Recientes</h3>
+          <div id="adminAuditList" class="max-h-72 overflow-y-auto rounded-xl bg-black/50 border border-slate-800 divide-y divide-slate-800/70 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <script>
+    let authState = {
+      enabled: false,
+      authenticated: false,
+      user: null,
+      permissions: new Set(),
+    };
+    let dashboardPollTimer = null;
+    let currentHistoryFilterPid = null;
+    let currentHistorySearchQuery = '';
+    let currentHistoryStatusFilter = '';
+    let cachedAccountSummaries = [];
+    let cachedRecentVideos = [];
+    let selectedVideo = null;
+    let lastProcessedVideoCache = null;
+
+    // Estado del autocompletado sugerido para Buscador de Historial y Canje Manual
+    const autocompleteState = {
+      history: { items: [], activeIndex: -1, timer: null },
+      manual: { items: [], activeIndex: -1, timer: null },
+    };
+
+    function escapeHtml(text) {
+      return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+    let frontendTranslations = {
+      messages: {},
+      statuses: {
+        SUCCESS: 'RECLAMADO',
+        ALREADY_USED: 'YA USADO',
+        EXPIRED: 'EXPIRADO',
+        INVALID: 'CÓDIGO INVÁLIDO',
+        INVALID_PID: 'PID INVÁLIDO',
+        RATE_LIMITED: 'LÍMITE WAF',
+        SKIPPED_LOCAL: 'OMITIDO (CACHÉ)',
+        ERROR: 'ERROR'
+      },
+      rewards: {}
+    };
+
+    function translateMessage(msg) {
+      if (!msg) return '';
+      const clean = msg.trim();
+      if (frontendTranslations.messages[clean]) {
+        return frontendTranslations.messages[clean];
+      }
+      const noDot = clean.replace(/\.$/, '');
+      if (frontendTranslations.messages[noDot]) {
+        return frontendTranslations.messages[noDot];
+      }
+      // Si aparece algo nuevo que no está en el archivo de traducción, mostrarlo tal cual
+      return msg;
+    }
+
+    function translateLogLine(line) {
+      if (!line) return '';
+      let out = line;
+      for (const [orig, esp] of Object.entries(frontendTranslations.messages)) {
+        if (orig && out.includes(orig)) {
+          out = out.split(orig).join(esp);
+        }
+      }
+      return out;
+    }
+
     function statusBadge(status) {
       const styles = {
         SUCCESS: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
@@ -283,32 +627,246 @@
         RATE_LIMITED: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
       };
       const cls = styles[status] || 'bg-slate-700 text-slate-300 border-slate-600';
-      return `<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full border ${cls}">${status}</span>`;
+      const label = (frontendTranslations.statuses && frontendTranslations.statuses[status]) || status;
+      return `<span class="px-2.5 py-0.5 text-xs font-semibold rounded-full border ${cls}" title="${status}">${label}</span>`;
     }
 
-    function renderVideoCard(video) {
+    function validatePidLive() {
+      const input = document.getElementById('accPid');
+      const badge = document.getElementById('pidValidationBadge');
+      const val = input.value.trim().toUpperCase();
+      if (!val) {
+        badge.textContent = '32 chars Hex';
+        badge.className = 'text-[11px] text-slate-500';
+        return false;
+      }
+      if (/^[0-9A-F]{32}$/.test(val)) {
+        badge.textContent = '✓ PID Netmarble válido (32 Hex)';
+        badge.className = 'text-[11px] text-emerald-400 font-semibold';
+        return true;
+      }
+      if (/^[A-Z0-9]{16,36}$/.test(val) && /\d/.test(val) && /[A-Z]/.test(val)) {
+        badge.textContent = `✓ Formato válido (${val.length} chars)`;
+        badge.className = 'text-[11px] text-sky-400';
+        return true;
+      }
+      badge.textContent = `⚠ Formato inválido (${val.length}/32 hex)`;
+      badge.className = 'text-[11px] text-amber-400 font-semibold';
+      return false;
+    }
+
+    function renderVideoCard(video, isManualSelection = false) {
       if (!video) return;
       const titleEl = document.getElementById('videoTitle');
       titleEl.textContent = video.title || 'Video sin título';
       titleEl.href = video.video_url || 'https://www.youtube.com/@NomidorLeveling/videos';
 
+      const pubStr = video.published_at ? String(video.published_at).slice(0, 10) : 'Reciente';
       document.getElementById('videoMeta').textContent =
-        `ID: ${video.video_id} • Publicado: ${video.published_at || 'Reciente'} • Canal: ${video.channel_name}`;
+        `ID: ${video.video_id} • Publicado: ${pubStr} • Canal: ${video.channel_name || 'NomidorLeveling'}`;
+
+      const badgeEl = document.getElementById('videoSelectionBadge');
+      const btnReset = document.getElementById('btnResetSelectedVideo');
+      const btnClaim = document.getElementById('btnClaimSelectedVideo');
+
+      if (isManualSelection) {
+        badgeEl.textContent = '★ Video Seleccionado';
+        badgeEl.className = 'px-2 py-0.5 text-[10px] font-semibold rounded-full bg-violet-500/25 text-violet-200 border border-violet-500/50';
+        btnReset.classList.remove('hidden');
+        btnClaim.textContent = '⚡ Reclamar de este Video';
+      } else {
+        badgeEl.textContent = 'Último procesado';
+        badgeEl.className = 'px-2 py-0.5 text-[10px] font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+        btnReset.classList.add('hidden');
+        btnClaim.textContent = '⚡ Reclamar Códigos';
+      }
 
       const codesContainer = document.getElementById('videoCodesList');
       const codes = video.extracted_codes || [];
       if (codes.length === 0) {
-        codesContainer.innerHTML = `<span class="text-xs text-amber-400">No se detectaron códigos en la descripción de este video.</span>`;
+        codesContainer.innerHTML = `<span class="text-xs text-amber-400">No se detectaron códigos de Solo Leveling: ARISE en la descripción de este video (puede ser de otro juego).</span>`;
       } else {
         codesContainer.innerHTML = codes.map(code =>
-          `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${code}</span>`
+          `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${escapeHtml(code)}</span>`
         ).join('');
       }
     }
 
+    function renderRecentVideosList() {
+      const section = document.getElementById('recentVideosSection');
+      const listEl = document.getElementById('recentVideosList');
+      const onlyWithCodes = document.getElementById('filterOnlyWithCodes').checked;
+
+      if (!cachedRecentVideos || cachedRecentVideos.length === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+
+      section.classList.remove('hidden');
+      const filtered = onlyWithCodes
+        ? cachedRecentVideos.filter(v => (v.codes_count || 0) > 0)
+        : cachedRecentVideos;
+
+      document.getElementById('recentVideosHeader').textContent =
+        `Últimos videos del canal (${filtered.length} mostrados de ${cachedRecentVideos.length}) — haz clic para elegir`;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 italic p-2">Ninguno de los últimos ${cachedRecentVideos.length} videos contiene códigos detectados.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(v => {
+        const isSelected = selectedVideo && selectedVideo.video_id === v.video_id;
+        const pub = v.published_at ? String(v.published_at).slice(0, 10) : '';
+        const count = v.codes_count || 0;
+        const pending = v.pending_codes_count || 0;
+
+        let pill = '';
+        if (count > 0 && pending > 0) {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${count} códigos (${pending} nuevos)</span>`;
+        } else if (count > 0) {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">${count} códigos (Al día)</span>`;
+        } else {
+          pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] rounded-full bg-slate-800 text-slate-400 border border-slate-700">Sin códigos / Otro juego</span>`;
+        }
+
+        const rowClass = isSelected
+          ? 'bg-violet-950/60 border-violet-500/70 ring-1 ring-violet-500/40'
+          : 'bg-slate-900/70 border-slate-800 hover:border-sky-500/50 hover:bg-slate-800/70';
+
+        return `
+          <button type="button" onclick="selectVideoById('${escapeHtml(v.video_id)}')"
+            class="w-full text-left p-2.5 rounded-xl border ${rowClass} flex items-center justify-between gap-3 transition">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold ${isSelected ? 'text-white' : 'text-slate-200'} truncate">
+                ${isSelected ? '▶ ' : ''}${escapeHtml(v.title)}
+              </p>
+              <p class="text-[11px] text-slate-400 font-mono mt-0.5">
+                ${pub ? pub + ' • ' : ''}ID: ${escapeHtml(v.video_id)}${v.is_processed ? ' • ✓ Analizado antes' : ''}
+              </p>
+            </div>
+            ${pill}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectVideoById(videoId) {
+      const found = cachedRecentVideos.find(v => v.video_id === videoId);
+      if (!found) return;
+      selectedVideo = found;
+      renderVideoCard(selectedVideo, true);
+      renderRecentVideosList();
+    }
+
+    function clearSelectedVideo() {
+      selectedVideo = null;
+      if (lastProcessedVideoCache) {
+        renderVideoCard(lastProcessedVideoCache, false);
+      }
+      renderRecentVideosList();
+    }
+
+    function renderAccountCards(summaries, totalCount) {
+      cachedAccountSummaries = summaries || [];
+      const accContainer = document.getElementById('accountsList');
+      if (!summaries || summaries.length === 0) {
+        accContainer.innerHTML = `<p class="text-xs text-slate-500 italic">No hay cuentas configuradas.</p>`;
+        return;
+      }
+
+      accContainer.innerHTML = summaries.map(item => {
+        const acc = item.account;
+        const isFiltered = currentHistoryFilterPid === acc.pid;
+        const borderClass = item.has_invalid_pid_alert
+          ? 'border-red-500/70'
+          : (acc.is_active ? 'border-emerald-500/40' : 'border-slate-800');
+
+        return `
+          <div class="p-3.5 rounded-xl bg-slate-900/85 border ${borderClass} space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-bold text-sm text-white truncate">${acc.alias}</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full ${acc.is_active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+                    ${acc.is_active ? 'Activa' : 'Pausada'}
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono">
+                    ${acc.lang_cd}
+                  </span>
+                  ${item.has_invalid_pid_alert ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/40">⚠ PID Inválido</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2 mt-1">
+                  <p class="text-xs font-mono text-slate-400 truncate" title="${acc.pid}">
+                    ${acc.pid.slice(0, 10)}...${acc.pid.slice(-6)}
+                  </p>
+                  <button onclick="copyPid('${acc.pid}')" title="Copiar PID completo" class="text-[11px] text-sky-400 hover:underline">
+                    Copiar
+                  </button>
+                </div>
+                ${acc.notes ? `<p class="text-[11px] text-slate-400 italic mt-0.5">${acc.notes}</p>` : ''}
+              </div>
+
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="startEditAccount(${acc.id})" title="Editar cuenta"
+                  class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-violet-600/40 text-xs text-violet-300 border border-slate-700">
+                  ✎
+                </button>
+                <button onclick="toggleAccountStatus('${acc.pid}', ${!acc.is_active})"
+                  class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700">
+                  ${acc.is_active ? 'Pausar' : 'Activar'}
+                </button>
+                ${totalCount > 1 ? `
+                <button onclick="deleteAccount('${acc.pid}')" title="Eliminar cuenta"
+                  class="px-2 py-1 rounded-lg bg-red-950/60 hover:bg-red-900 text-xs text-red-300 border border-red-800/50">
+                  ✕
+                </button>` : ''}
+              </div>
+            </div>
+
+            <!-- Estadísticas por cuenta -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="text-emerald-400 font-semibold">✓ ${item.success_count} Éxitos</span>
+                <span class="text-amber-400">• ${item.already_used_count} Usados</span>
+                ${item.error_count > 0 ? `
+                <button onclick="resetAccountErrors('${acc.pid}')" title="Limpiar errores para reintentar"
+                  class="text-rose-400 hover:underline">
+                  ↻ Limpiar ${item.error_count} error(es)
+                </button>` : ''}
+              </div>
+              <button onclick="filterHistoryByAccount('${acc.pid}', '${acc.alias.replace(/'/g, "\\'")}')"
+                class="text-xs ${isFiltered ? 'text-sky-300 font-bold underline' : 'text-slate-400 hover:text-sky-300'}">
+                ${isFiltered ? '● Filtrado' : 'Ver historial →'}
+              </button>
+            </div>
+            ${item.pending_known_codes_count > 0 && acc.is_active ? `
+            <div class="pt-1.5">
+              <button onclick="catchUpAccount('${acc.pid}', '${acc.alias.replace(/'/g, "\\'")}')"
+                class="w-full py-1.5 px-3 rounded-lg bg-violet-600/25 hover:bg-violet-600/45 border border-violet-500/50 text-violet-200 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+                ⚡ Poner al día con ${item.pending_known_codes_count} código(s) activo(s) del historial
+              </button>
+            </div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
     async function fetchDashboard() {
+      if (authState.enabled && !authState.authenticated) return;
       try {
-        const res = await fetch('/api/dashboard');
+        const params = new URLSearchParams();
+        if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
+        if (currentHistorySearchQuery) params.set('q', currentHistorySearchQuery);
+        if (currentHistoryStatusFilter) params.set('status', currentHistoryStatusFilter);
+        const qs = params.toString();
+        const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard';
+        const res = await fetch(url);
+        if (res.status === 401) {
+          authState.authenticated = false;
+          applyAuthVisibility();
+          return;
+        }
         if (!res.ok) return;
         const data = await res.json();
 
@@ -337,15 +895,22 @@
         document.getElementById('statAccounts').textContent =
           `${data.stats.active_accounts} / ${data.stats.total_accounts}`;
 
-        // Último video
+        // Último video (solo actualizar automáticamente si el usuario no eligió otro video manualmente)
         if (data.last_video) {
-          renderVideoCard(data.last_video);
+          lastProcessedVideoCache = data.last_video;
+          if (!selectedVideo) {
+            renderVideoCard(data.last_video, false);
+          }
         }
 
-        // Logs en vivo
+        if (data.translations) {
+          frontendTranslations = data.translations;
+        }
+
+        // Logs en vivo (traducidos al español o tal cual si es nuevo)
         if (data.live_logs && data.live_logs.length > 0) {
           const logsBox = document.getElementById('liveLogsBox');
-          logsBox.textContent = data.live_logs.join('\n');
+          logsBox.textContent = data.live_logs.map(translateLogLine).join('\n');
           logsBox.scrollTop = logsBox.scrollHeight;
         }
 
@@ -355,48 +920,41 @@
           ? `Próxima revisión automática: ${data.scheduler.next_run_at} (con variación Anti-Ban)`
           : 'Programador automático desactivado.';
 
-        // Cuentas
-        const accContainer = document.getElementById('accountsList');
-        accContainer.innerHTML = data.accounts.map(acc => `
-          <div class="p-3 rounded-xl bg-slate-900/80 border ${acc.is_active ? 'border-emerald-500/40' : 'border-slate-800'} flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-sm text-white truncate">${acc.alias}</span>
-                <span class="text-[10px] px-2 py-0.5 rounded-full ${acc.is_active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
-                  ${acc.is_active ? 'Activa' : 'Pausada'}
-                </span>
-              </div>
-              <p class="text-xs font-mono text-slate-400 truncate mt-0.5">${acc.pid}</p>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button onclick="toggleAccountStatus('${acc.pid}', ${!acc.is_active})"
-                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700">
-                ${acc.is_active ? 'Pausar' : 'Activar'}
-              </button>
-              ${data.accounts.length > 1 ? `
-              <button onclick="deleteAccount('${acc.pid}')"
-                class="px-2 py-1 rounded-lg bg-red-950/60 hover:bg-red-900 text-xs text-red-300 border border-red-800/50">
-                ✕
-              </button>` : ''}
-            </div>
-          </div>
-        `).join('');
+        // Renderizar tarjetas avanzadas de cuentas
+        renderAccountCards(data.account_summaries || [], data.accounts.length);
 
         // Historial
         const tbody = document.getElementById('historyTableBody');
+        const summaryBar = document.getElementById('historySearchSummary');
+        const countText = document.getElementById('historySearchCountText');
+        const hasSearchOrStatus = Boolean(currentHistorySearchQuery || currentHistoryStatusFilter);
+
+        if (hasSearchOrStatus) {
+          summaryBar.classList.remove('hidden');
+          const count = (data.history || []).length;
+          countText.textContent = count > 0
+            ? `Se encontraron ${count} registro(s) en el historial${currentHistorySearchQuery ? ` para "${currentHistorySearchQuery}"` : ''}.`
+            : `No se encontró ningún registro${currentHistorySearchQuery ? ` para "${currentHistorySearchQuery}"` : ''} (parece un código nuevo aún no reclamado).`;
+        } else {
+          summaryBar.classList.add('hidden');
+        }
+
         if (!data.history || data.history.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-500">Sin códigos procesados todavía. Pulsa "Buscar y Reclamar Códigos Nuevos".</td></tr>`;
+          const emptyMsg = currentHistorySearchQuery
+            ? `✓ No se encontró "${escapeHtml(currentHistorySearchQuery)}" en tu historial local. ¡Parece que todavía no lo has reclamado!`
+            : 'Sin códigos procesados para este filtro.';
+          tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center ${currentHistorySearchQuery ? 'text-emerald-300 font-medium' : 'text-slate-500'}">${emptyMsg}</td></tr>`;
         } else {
           tbody.innerHTML = data.history.map(item => `
             <tr class="hover:bg-slate-900/40">
-              <td class="py-3 px-4 font-mono font-bold text-violet-300">${item.coupon_code}</td>
+              <td class="py-3 px-4 font-mono font-bold text-violet-300">${highlightMatch(item.coupon_code, currentHistorySearchQuery)}</td>
               <td class="py-3 px-4">${statusBadge(item.status)}</td>
               <td class="py-3 px-4 text-slate-300">
-                ${item.reward_name ? `<span class="font-semibold text-sky-300">${item.reward_name}</span> — ` : ''}
-                <span class="text-xs text-slate-400">${item.message || ''}</span>
+                ${item.reward_name ? `<span class="font-semibold text-sky-300">${escapeHtml(item.reward_name)}</span> — ` : ''}
+                <span class="text-xs text-slate-300">${escapeHtml(translateMessage(item.message || ''))}</span>
               </td>
               <td class="py-3 px-4 font-mono text-xs text-slate-400">${item.account_pid.slice(0, 8)}...${item.account_pid.slice(-4)}</td>
-              <td class="py-3 px-4 text-xs text-slate-400">${item.source_video_id}</td>
+              <td class="py-3 px-4 text-xs text-slate-400">${escapeHtml(item.source_video_id)}</td>
               <td class="py-3 px-4 text-xs text-slate-400">${item.claimed_at.replace('T', ' ').slice(0, 19)}</td>
             </tr>
           `).join('');
@@ -406,62 +964,64 @@
       }
     }
 
-    async function previewYoutube() {
-      const btn = document.getElementById('btnPreviewYoutube');
-      btn.disabled = true;
-      btn.textContent = '⏳ Consultando...';
-      try {
-        const res = await fetch('/api/youtube/preview');
-        if (res.ok) {
-          const video = await res.json();
-          renderVideoCard(video);
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '🔍 Ver Último Video';
-      }
+    function startEditAccount(accountId) {
+      const found = cachedAccountSummaries.find(s => s.account.id === accountId);
+      if (!found) return;
+      const acc = found.account;
+
+      document.getElementById('accEditId').value = String(acc.id);
+      document.getElementById('accAlias').value = acc.alias;
+      document.getElementById('accPid').value = acc.pid;
+      document.getElementById('accLang').value = acc.lang_cd || 'ES_ES';
+      document.getElementById('accNotes').value = acc.notes || '';
+      document.getElementById('accActive').checked = Boolean(acc.is_active);
+
+      document.getElementById('accountFormTitle').textContent = `✎ Editando: ${acc.alias}`;
+      document.getElementById('btnSubmitAccount').textContent = '💾 Actualizar Cuenta';
+      document.getElementById('btnCancelEdit').classList.remove('hidden');
+      validatePidLive();
     }
 
-    async function triggerSync(forceRecheck) {
-      await fetch('/api/claims/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force_recheck_video: forceRecheck })
-      });
-      fetchDashboard();
-    }
+    function resetAccountForm() {
+      document.getElementById('accEditId').value = '';
+      document.getElementById('accAlias').value = '';
+      document.getElementById('accPid').value = '';
+      document.getElementById('accLang').value = 'ES_ES';
+      document.getElementById('accNotes').value = '';
+      document.getElementById('accActive').checked = true;
 
-    async function redeemManual() {
-      const input = document.getElementById('manualCodesInput');
-      const raw = input.value.trim();
-      if (!raw) return;
-      const codes = raw.split(/[\s,;]+/).filter(Boolean);
-      await fetch('/api/claims/manual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codes })
-      });
-      input.value = '';
-      fetchDashboard();
+      document.getElementById('accountFormTitle').textContent = '➕ Agregar Nueva Cuenta';
+      document.getElementById('btnSubmitAccount').textContent = '💾 Guardar Cuenta';
+      document.getElementById('btnCancelEdit').classList.add('hidden');
+      validatePidLive();
     }
 
     async function saveAccount(e) {
       e.preventDefault();
+      const editId = document.getElementById('accEditId').value.trim();
       const alias = document.getElementById('accAlias').value.trim();
-      const pid = document.getElementById('accPid').value.trim();
+      const pid = document.getElementById('accPid').value.trim().toUpperCase();
+      const lang_cd = document.getElementById('accLang').value;
+      const notes = document.getElementById('accNotes').value.trim();
+      const is_active = document.getElementById('accActive').checked;
+
       if (!pid) return;
-      const res = await fetch('/api/accounts', {
-        method: 'POST',
+
+      const endpoint = editId ? `/api/accounts/${editId}` : '/api/accounts';
+      const method = editId ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pid, alias, lang_cd: 'ES_ES', is_active: true })
+        body: JSON.stringify({ pid, alias, lang_cd, is_active, notes })
       });
+
       if (res.ok) {
-        document.getElementById('accAlias').value = '';
-        document.getElementById('accPid').value = '';
+        resetAccountForm();
         fetchDashboard();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al guardar cuenta');
+        alert(err.detail || 'Error al guardar la cuenta');
       }
     }
 
@@ -474,9 +1034,471 @@
       fetchDashboard();
     }
 
+    async function resetAccountErrors(pid) {
+      await fetch(`/api/accounts/${pid}/reset-errors`, { method: 'POST' });
+      fetchDashboard();
+    }
+
+    async function catchUpAccount(pid, alias) {
+      const res = await fetch(`/api/accounts/${pid}/catch-up`, { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || `No se pudo poner al día la cuenta ${alias}.`);
+      }
+      fetchDashboard();
+    }
+
     async function deleteAccount(pid) {
-      if (!confirm(`¿Eliminar la cuenta ${pid}?`)) return;
-      await fetch(`/api/accounts/${pid}`, { method: 'DELETE' });
+      const delHist = confirm(
+        `¿Eliminar la cuenta ${pid}?\n\nPulsa Aceptar para eliminar la cuenta.`
+      );
+      if (!delHist) return;
+      await fetch(`/api/accounts/${pid}?delete_history=false`, { method: 'DELETE' });
+      if (currentHistoryFilterPid === pid) {
+        filterHistoryByAccount(null);
+      }
+      fetchDashboard();
+    }
+
+    function filterHistoryByAccount(pid, alias = '') {
+      currentHistoryFilterPid = pid;
+      const label = document.getElementById('historyFilterLabel');
+      const btnClear = document.getElementById('btnClearHistoryFilter');
+      if (pid) {
+        label.textContent = `Filtrado por: ${alias || pid}`;
+        btnClear.classList.remove('hidden');
+      } else {
+        label.textContent = 'Mostrando: Todas las cuentas';
+        btnClear.classList.add('hidden');
+      }
+      fetchDashboard();
+    }
+
+    function copyPid(pid) {
+      navigator.clipboard.writeText(pid);
+    }
+
+    async function exportAccountsJson() {
+      const res = await fetch('/api/accounts/export');
+      if (!res.ok) return;
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sla_accounts_backup.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function importAccountsJson(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const accountsList = Array.isArray(parsed) ? parsed : (parsed.accounts || []);
+        const res = await fetch('/api/accounts/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accounts: accountsList })
+        });
+        if (res.ok) {
+          const result = await res.json();
+          alert(`Importación completada: ${result.imported} cuenta(s) importada(s), ${result.skipped} omitida(s).`);
+          fetchDashboard();
+        }
+      } catch (err) {
+        alert('Archivo JSON inválido.');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    async function loadChannelVideos(forceRefresh = false) {
+      const btnCard = document.getElementById('btnLoadVideos');
+      const btnHeader = document.getElementById('btnLoadVideosHeader');
+      btnCard.disabled = true;
+      btnHeader.disabled = true;
+      btnCard.textContent = '⏳ Cargando RSS...';
+      btnHeader.textContent = '⏳ Cargando videos...';
+      try {
+        const res = await fetch(`/api/youtube/videos?limit=15&refresh=${forceRefresh ? 'true' : 'false'}`);
+        if (res.ok) {
+          const data = await res.json();
+          cachedRecentVideos = data.videos || [];
+          // Si el usuario aún no eligió un video y hay alguno con códigos, pre-seleccionarlo automáticamente
+          if (!selectedVideo && cachedRecentVideos.length > 0) {
+            const firstWithCodes = cachedRecentVideos.find(v => (v.codes_count || 0) > 0);
+            selectedVideo = firstWithCodes || cachedRecentVideos[0];
+            renderVideoCard(selectedVideo, true);
+          }
+          renderRecentVideosList();
+        } else {
+          alert('No se pudo cargar la lista de videos de YouTube. Revisa tu conexión.');
+        }
+      } finally {
+        btnCard.disabled = false;
+        btnHeader.disabled = false;
+        btnCard.textContent = '📋 Cargar Últimos Videos';
+        btnHeader.textContent = '📋 Elegir Video del Canal';
+      }
+    }
+
+    async function previewCustomVideo() {
+      const input = document.getElementById('customVideoInput');
+      const btn = document.getElementById('btnPreviewCustomVideo');
+      const ref = input.value.trim();
+      if (!ref) return;
+
+      btn.disabled = true;
+      btn.textContent = '⏳ Analizando...';
+      try {
+        const res = await fetch(`/api/youtube/preview?video_id=${encodeURIComponent(ref)}`);
+        if (res.ok) {
+          const video = await res.json();
+          selectedVideo = video;
+          renderVideoCard(video, true);
+          renderRecentVideosList();
+          input.value = '';
+        } else {
+          const err = await res.json();
+          alert(err.detail || 'No se pudo analizar ese video. Verifica la URL o ID de YouTube.');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔍 Analizar URL / ID';
+      }
+    }
+
+    async function triggerSync(forceRecheck) {
+      const payload = {
+        force_recheck_video: forceRecheck,
+        video_id: selectedVideo ? selectedVideo.video_id : null
+      };
+      const res = await fetch('/api/claims/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo iniciar la sincronización.');
+      }
+      fetchDashboard();
+    }
+
+    function highlightMatch(text, query) {
+      const safeText = escapeHtml(text);
+      const q = (query || '').trim().toUpperCase();
+      if (!q) return safeText;
+      const idx = text.toUpperCase().indexOf(q);
+      if (idx === -1) return safeText;
+      const before = escapeHtml(text.slice(0, idx));
+      const match = escapeHtml(text.slice(idx, idx + q.length));
+      const after = escapeHtml(text.slice(idx + q.length));
+      return `${before}<mark class="bg-sky-500/30 text-sky-200 rounded px-0.5">${match}</mark>${after}`;
+    }
+
+    function getActiveManualToken(rawValue) {
+      const parts = String(rawValue || '').split(/[\s,;]+/);
+      return (parts[parts.length - 1] || '').trim().toUpperCase();
+    }
+
+    function replaceActiveManualToken(rawValue, chosenCode) {
+      const str = String(rawValue || '');
+      const match = str.match(/^(.*[\s,;]+)([^\s,;]*)$/);
+      if (match) {
+        return `${match[1]}${chosenCode}`;
+      }
+      return chosenCode;
+    }
+
+    function closeAutocomplete(target) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (el) el.classList.add('hidden');
+      autocompleteState[target].activeIndex = -1;
+    }
+
+    function renderAutocompleteDropdown(target, items, queryToken) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (!el) return;
+
+      autocompleteState[target].items = items || [];
+      autocompleteState[target].activeIndex = -1;
+
+      if (!items || items.length === 0) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+
+      const headerLabel = target === 'manual'
+        ? 'Sugerencias de tu historial (códigos ya probados/reclamados):'
+        : 'Sugerencias del historial local:';
+
+      el.innerHTML = `
+        <div class="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-400 bg-slate-900/90 border-b border-slate-800">
+          ${headerLabel}
+        </div>
+        ${items.map((s, idx) => {
+          const dt = s.last_claimed_at ? String(s.last_claimed_at).replace('T', ' ').slice(0, 10) : '';
+          const pendingAccounts = s.active_accounts_pending || [];
+          const totalActive = s.active_accounts_total || 0;
+          const pendingNote = (target === 'manual' && pendingAccounts.length > 0)
+            ? `<span class="text-sky-300 font-semibold">• Pendiente en: ${escapeHtml(pendingAccounts.join(', '))}</span>`
+            : (totalActive > 1 ? `<span>• En todas las cuentas activas (${totalActive}/${totalActive})</span>` : '');
+          return `
+            <button
+              type="button"
+              data-ac-index="${idx}"
+              onmousedown="event.preventDefault(); applyAutocompleteSelection('${target}', '${escapeHtml(s.coupon_code)}')"
+              class="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800/60 last:border-b-0 hover:bg-violet-950/60 transition"
+            >
+              <div class="min-w-0">
+                <div class="font-mono font-bold text-xs text-white">
+                  ${highlightMatch(s.coupon_code, queryToken)}
+                </div>
+                <p class="text-[11px] text-slate-400 truncate mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>${s.reward_name ? escapeHtml(s.reward_name) + ' • ' : ''}${dt ? 'Fecha: ' + dt : ''}</span>
+                  ${pendingNote}
+                </p>
+              </div>
+              <div class="shrink-0 flex items-center gap-2">
+                ${statusBadge(s.primary_status)}
+              </div>
+            </button>
+          `;
+        }).join('')}
+      `;
+      el.classList.remove('hidden');
+    }
+
+    function updateAutocompleteHighlight(target) {
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const el = document.getElementById(listId);
+      if (!el) return;
+      const activeIdx = autocompleteState[target].activeIndex;
+      el.querySelectorAll('button[data-ac-index]').forEach((btn, idx) => {
+        if (idx === activeIdx) {
+          btn.classList.add('bg-violet-900/60');
+          btn.scrollIntoView({ block: 'nearest' });
+        } else {
+          btn.classList.remove('bg-violet-900/60');
+        }
+      });
+    }
+
+    function onAutocompleteKeydown(event, target) {
+      const state = autocompleteState[target];
+      const listId = target === 'manual' ? 'manualAutocompleteList' : 'historyAutocompleteList';
+      const listEl = document.getElementById(listId);
+      const isOpen = listEl && !listEl.classList.contains('hidden') && state.items.length > 0;
+
+      if (event.key === 'Escape') {
+        closeAutocomplete(target);
+        return;
+      }
+
+      if (!isOpen) return;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        state.activeIndex = (state.activeIndex + 1) % state.items.length;
+        updateAutocompleteHighlight(target);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        state.activeIndex = state.activeIndex <= 0 ? state.items.length - 1 : state.activeIndex - 1;
+        updateAutocompleteHighlight(target);
+      } else if (event.key === 'Enter' && state.activeIndex >= 0) {
+        event.preventDefault();
+        const chosen = state.items[state.activeIndex];
+        if (chosen) {
+          applyAutocompleteSelection(target, chosen.coupon_code);
+        }
+      }
+    }
+
+    function applyAutocompleteSelection(target, code) {
+      if (target === 'history') {
+        const input = document.getElementById('historySearchInput');
+        input.value = code;
+        currentHistorySearchQuery = code;
+        document.getElementById('btnClearHistorySearch').classList.remove('hidden');
+        closeAutocomplete('history');
+        fetchDashboard();
+      } else {
+        const input = document.getElementById('manualCodesInput');
+        input.value = replaceActiveManualToken(input.value, code);
+        closeAutocomplete('manual');
+        checkManualCodeHint(code, autocompleteState.manual.items);
+      }
+    }
+
+    function jumpToHistoryCode(code) {
+      const input = document.getElementById('historySearchInput');
+      input.value = code;
+      currentHistorySearchQuery = code;
+      document.getElementById('btnClearHistorySearch').classList.remove('hidden');
+      closeAutocomplete('manual');
+      fetchDashboard();
+      document.getElementById('historySection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function checkManualCodeHint(activeToken, suggestions) {
+      const hintEl = document.getElementById('manualCodeStatusHint');
+      const rawVal = document.getElementById('manualCodesInput').value.trim();
+      if (!rawVal || !activeToken) {
+        hintEl.classList.add('hidden');
+        return;
+      }
+
+      const exact = (suggestions || []).find(s => s.coupon_code.toUpperCase() === activeToken);
+      if (exact) {
+        const statusLabel = (frontendTranslations.statuses && frontendTranslations.statuses[exact.primary_status]) || exact.primary_status;
+        const dt = exact.last_claimed_at ? String(exact.last_claimed_at).replace('T', ' ').slice(0, 10) : '';
+        const pendingAccounts = exact.active_accounts_pending || [];
+        const totalActive = exact.active_accounts_total || 0;
+        const doneCount = Math.max(0, totalActive - pendingAccounts.length);
+        const isDead = exact.primary_status === 'EXPIRED' || exact.primary_status === 'INVALID';
+
+        if (isDead) {
+          hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-rose-950/60 border-rose-500/50 text-rose-200 flex flex-wrap items-center justify-between gap-2';
+          hintEl.innerHTML = `
+            <span>🚫 <strong>${escapeHtml(exact.coupon_code)}</strong> está marcado globalmente como <strong>${escapeHtml(statusLabel)}</strong>${dt ? ` (${dt})` : ''}. No se enviará a ninguna cuenta.</span>
+            <button type="button" onclick="jumpToHistoryCode('${escapeHtml(exact.coupon_code)}')" class="text-sky-300 hover:underline font-semibold">
+              Ver en historial ↓
+            </button>
+          `;
+        } else if (pendingAccounts.length > 0) {
+          hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-sky-950/60 border-sky-500/50 text-sky-200 flex flex-wrap items-center justify-between gap-2';
+          hintEl.innerHTML = `
+            <span>💡 <strong>${escapeHtml(exact.coupon_code)}</strong> ya está en <strong>${doneCount}/${totalActive}</strong> cuenta(s) activa(s), pero sigue <strong>PENDIENTE en: ${escapeHtml(pendingAccounts.join(', '))}</strong>. Si pulsas canjear, solo se enviará a esa(s) cuenta(s).</span>
+            <button type="button" onclick="jumpToHistoryCode('${escapeHtml(exact.coupon_code)}')" class="text-violet-300 hover:underline font-semibold">
+              Ver en historial ↓
+            </button>
+          `;
+        } else {
+          hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-amber-950/60 border-amber-500/50 text-amber-200 flex flex-wrap items-center justify-between gap-2';
+          const multiTag = totalActive > 1 ? ` en todas tus cuentas activas (${totalActive}/${totalActive})` : '';
+          hintEl.innerHTML = `
+            <span>⚠️ <strong>${escapeHtml(exact.coupon_code)}</strong> ya figura en tu historial${multiTag} como <strong>${escapeHtml(statusLabel)}</strong>${dt ? ` (${dt})` : ''}${exact.reward_name ? ` — ${escapeHtml(exact.reward_name)}` : ''}.</span>
+            <button type="button" onclick="jumpToHistoryCode('${escapeHtml(exact.coupon_code)}')" class="text-sky-300 hover:underline font-semibold">
+              Ver en historial ↓
+            </button>
+          `;
+        }
+        hintEl.classList.remove('hidden');
+        return;
+      }
+
+      if (activeToken.length >= 6 && /^[A-Z0-9]{6,18}$/.test(activeToken)) {
+        hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-emerald-950/50 border-emerald-500/40 text-emerald-300';
+        hintEl.innerHTML = `✅ <strong>${escapeHtml(activeToken)}</strong> no aparece en tu historial local. ¡Parece ser un código nuevo listo para reclamar!`;
+        hintEl.classList.remove('hidden');
+        return;
+      }
+
+      hintEl.classList.add('hidden');
+    }
+
+    function onManualCodeInput() {
+      const input = document.getElementById('manualCodesInput');
+      const token = getActiveManualToken(input.value);
+      clearTimeout(autocompleteState.manual.timer);
+
+      if (!token) {
+        closeAutocomplete('manual');
+        document.getElementById('manualCodeStatusHint').classList.add('hidden');
+        return;
+      }
+
+      autocompleteState.manual.timer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/history/suggestions?q=${encodeURIComponent(token)}&limit=8`);
+          if (!res.ok) return;
+          const data = await res.json();
+          const items = data.suggestions || [];
+          renderAutocompleteDropdown('manual', items, token);
+          checkManualCodeHint(token, items);
+        } catch (e) {
+          console.error(e);
+        }
+      }, 100);
+    }
+
+    function onHistorySearchInput() {
+      const input = document.getElementById('historySearchInput');
+      const val = input.value.trim().toUpperCase();
+      currentHistorySearchQuery = val;
+
+      const btnClear = document.getElementById('btnClearHistorySearch');
+      if (val) {
+        btnClear.classList.remove('hidden');
+      } else {
+        btnClear.classList.add('hidden');
+      }
+
+      clearTimeout(autocompleteState.history.timer);
+      autocompleteState.history.timer = setTimeout(async () => {
+        fetchDashboard();
+        try {
+          const params = new URLSearchParams({ q: val, limit: '8' });
+          if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
+          const res = await fetch(`/api/history/suggestions?${params.toString()}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          renderAutocompleteDropdown('history', data.suggestions || [], val);
+        } catch (e) {
+          console.error(e);
+        }
+      }, 110);
+    }
+
+    function onHistoryStatusFilterChange() {
+      currentHistoryStatusFilter = document.getElementById('historyStatusFilter').value;
+      fetchDashboard();
+    }
+
+    function clearHistorySearch() {
+      document.getElementById('historySearchInput').value = '';
+      document.getElementById('historyStatusFilter').value = '';
+      document.getElementById('btnClearHistorySearch').classList.add('hidden');
+      currentHistorySearchQuery = '';
+      currentHistoryStatusFilter = '';
+      closeAutocomplete('history');
+      fetchDashboard();
+    }
+
+    // Cerrar menús de autocompletado al hacer clic fuera
+    document.addEventListener('click', (e) => {
+      const mInput = document.getElementById('manualCodesInput');
+      const mList = document.getElementById('manualAutocompleteList');
+      if (mInput && mList && !mInput.contains(e.target) && !mList.contains(e.target)) {
+        closeAutocomplete('manual');
+      }
+      const hInput = document.getElementById('historySearchInput');
+      const hList = document.getElementById('historyAutocompleteList');
+      if (hInput && hList && !hInput.contains(e.target) && !hList.contains(e.target)) {
+        closeAutocomplete('history');
+      }
+    });
+
+    async function redeemManual() {
+      const input = document.getElementById('manualCodesInput');
+      const raw = input.value.trim();
+      if (!raw) return;
+      const codes = raw.split(/[\s,;]+/).filter(Boolean);
+      await fetch('/api/claims/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codes })
+      });
+      input.value = '';
+      closeAutocomplete('manual');
+      document.getElementById('manualCodeStatusHint').classList.add('hidden');
       fetchDashboard();
     }
 
@@ -491,8 +1513,253 @@
       fetchDashboard();
     }
 
-    fetchDashboard();
-    setInterval(fetchDashboard, 2500);
+    function hasPermission(perm) {
+      return authState.permissions.has(perm);
+    }
+
+    function applyAuthVisibility() {
+      const overlay = document.getElementById('loginOverlay');
+      const mainContainer = document.getElementById('appMainContainer');
+      const roleBadge = document.getElementById('userRoleBadge');
+      const btnLogout = document.getElementById('btnLogout');
+      const btnPw = document.getElementById('btnOpenPasswordModal');
+      const schedulerCard = document.getElementById('schedulerCard');
+      const adminSection = document.getElementById('adminUsersSection');
+
+      if (authState.enabled && !authState.authenticated) {
+        overlay.classList.remove('hidden');
+        mainContainer.classList.add('opacity-20', 'pointer-events-none');
+        return;
+      }
+
+      overlay.classList.add('hidden');
+      mainContainer.classList.remove('opacity-20', 'pointer-events-none');
+
+      if (authState.user) {
+        const icon = authState.user.role === 'ADMIN' ? '👑' : '🗡️';
+        roleBadge.textContent = `${icon} ${authState.user.username} (${authState.user.role})`;
+        roleBadge.className = authState.user.role === 'ADMIN'
+          ? 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40'
+          : 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/40';
+        roleBadge.classList.remove('hidden');
+      }
+
+      if (authState.enabled && authState.authenticated) {
+        btnLogout.classList.remove('hidden');
+        btnPw.classList.remove('hidden');
+      } else {
+        btnLogout.classList.add('hidden');
+        btnPw.classList.add('hidden');
+      }
+
+      // Mostrar/ocultar bloques según permisos RBAC
+      if (hasPermission('scheduler:manage')) {
+        schedulerCard.classList.remove('hidden');
+      } else {
+        schedulerCard.classList.add('hidden');
+      }
+
+      if (hasPermission('users:manage')) {
+        adminSection.classList.remove('hidden');
+        loadAdminUsersAndAudit();
+      } else {
+        adminSection.classList.add('hidden');
+      }
+    }
+
+    async function initAuthAndDashboard() {
+      try {
+        const res = await fetch('/api/auth/me');
+        if (res.ok) {
+          const me = await res.json();
+          authState.enabled = Boolean(me.auth_enabled);
+          authState.authenticated = Boolean(me.authenticated);
+          authState.user = me.user;
+          authState.permissions = new Set(me.permissions || []);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+
+      applyAuthVisibility();
+      if (!authState.enabled || authState.authenticated) {
+        await fetchDashboard();
+      }
+      if (!dashboardPollTimer) {
+        dashboardPollTimer = setInterval(fetchDashboard, 2500);
+      }
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const username = document.getElementById('loginUsername').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginErrorMsg');
+      errEl.classList.add('hidden');
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        errEl.textContent = err.detail || 'Credenciales inválidas.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const data = await res.json();
+      authState.authenticated = true;
+      authState.user = data.user;
+      authState.permissions = new Set(data.permissions || []);
+      document.getElementById('loginPassword').value = '';
+      applyAuthVisibility();
+      fetchDashboard();
+    }
+
+    async function logoutSession() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      authState.authenticated = false;
+      authState.user = null;
+      authState.permissions = new Set();
+      selectedVideo = null;
+      currentHistoryFilterPid = null;
+      applyAuthVisibility();
+    }
+
+    function openPasswordModal() {
+      document.getElementById('changePasswordModal').classList.remove('hidden');
+    }
+
+    function closePasswordModal() {
+      document.getElementById('changePasswordModal').classList.add('hidden');
+      document.getElementById('pwCurrent').value = '';
+      document.getElementById('pwNew').value = '';
+    }
+
+    async function submitChangePassword(e) {
+      e.preventDefault();
+      const current_password = document.getElementById('pwCurrent').value;
+      const new_password = document.getElementById('pwNew').value;
+      const res = await fetch('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password, new_password }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message || 'Contraseña actualizada.');
+        closePasswordModal();
+      } else {
+        alert(data.detail || 'Error al cambiar contraseña.');
+      }
+    }
+
+    async function loadAdminUsersAndAudit() {
+      if (!hasPermission('users:manage')) return;
+      try {
+        const [uRes, aRes] = await Promise.all([fetch('/api/users'), fetch('/api/audit?limit=30')]);
+        if (uRes.ok) {
+          const users = await uRes.json();
+          const container = document.getElementById('adminUsersList');
+          container.innerHTML = users.map(u => {
+            const nextRole = u.role === 'ADMIN' ? 'PLAYER' : 'ADMIN';
+            const isSelf = authState.user && authState.user.id === u.id;
+            return `
+              <div class="p-3 rounded-xl bg-slate-900/80 border ${u.is_active ? 'border-slate-700' : 'border-rose-900/60 opacity-60'} flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-sm text-white">${escapeHtml(u.username)}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full ${u.role === 'ADMIN' ? 'bg-violet-500/20 text-violet-300' : 'bg-sky-500/20 text-sky-300'}">${u.role}</span>
+                    ${!u.is_active ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">Desactivado</span>` : ''}
+                  </div>
+                  <p class="text-[11px] text-slate-400">ID #${u.id} • Creado: ${String(u.created_at).slice(0, 10)}</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button onclick="changeUserRole(${u.id}, '${nextRole}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300 border border-slate-700">
+                    Hacer ${nextRole}
+                  </button>
+                  ${!isSelf ? `
+                  <button onclick="toggleUserStatus(${u.id}, ${!u.is_active})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">
+                    ${u.is_active ? 'Desactivar' : 'Activar'}
+                  </button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+        if (aRes.ok) {
+          const logs = await aRes.json();
+          const auditEl = document.getElementById('adminAuditList');
+          if (!logs || logs.length === 0) {
+            auditEl.innerHTML = `<p class="p-3 text-slate-500">Sin eventos de auditoría aún.</p>`;
+          } else {
+            auditEl.innerHTML = logs.map(l => `
+              <div class="px-3 py-2 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <span class="font-semibold text-violet-300">${escapeHtml(l.actor_username)}</span>
+                  <span class="text-[10px] text-slate-400">(${escapeHtml(l.actor_role)})</span>
+                  <span class="text-sky-300 font-mono ml-1">${escapeHtml(l.action)}</span>
+                  <span class="text-slate-300 ml-1">${escapeHtml(l.target)}</span>
+                  ${l.detail ? `<span class="text-slate-400 ml-1">— ${escapeHtml(l.detail)}</span>` : ''}
+                </div>
+                <span class="shrink-0 text-[10px] text-slate-500 font-mono">${String(l.created_at).replace('T', ' ').slice(0, 19)}</span>
+              </div>
+            `).join('');
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function createNewUser(e) {
+      e.preventDefault();
+      const username = document.getElementById('newUserName').value.trim();
+      const password = document.getElementById('newUserPass').value;
+      const role = document.getElementById('newUserRole').value;
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, role }),
+      });
+      if (res.ok) {
+        document.getElementById('newUserName').value = '';
+        document.getElementById('newUserPass').value = '';
+        loadAdminUsersAndAudit();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al crear usuario.');
+      }
+    }
+
+    async function changeUserRole(userId, role) {
+      const res = await fetch(`/api/users/${userId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo cambiar el rol.');
+      }
+      loadAdminUsersAndAudit();
+    }
+
+    async function toggleUserStatus(userId, isActive) {
+      const res = await fetch(`/api/users/${userId}/toggle`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'No se pudo actualizar el estado.');
+      }
+      loadAdminUsersAndAudit();
+    }
+
+    initAuthAndDashboard();
   </script>
 </body>
 </html>
