@@ -2,6 +2,7 @@ from typing import List, Optional
 from src.application.account_service import AccountService
 from src.application.auth_service import AuthService
 from src.application.claim_service import AutoClaimService
+from src.domain.exceptions import DomainError
 
 
 def run_cli_list_videos(claim_service: AutoClaimService, limit: int = 15) -> None:
@@ -26,7 +27,7 @@ def run_cli_list_videos(claim_service: AutoClaimService, limit: int = 15) -> Non
         print(f"  {idx:2d}. {v['video_id']} | {pub:10s} | {tag:28s} | {v['title']}")
     print("-" * 84)
     print("  Para analizar y reclamar un video específico usa:")
-    print("    python main.py --cli --video <VIDEO_ID_O_URL>")
+    print(r"    .venv\Scripts\python.exe main.py --cli --video <VIDEO_ID_O_URL>")
     print("=" * 84)
 
 
@@ -122,7 +123,7 @@ def run_cli_account_add(
     try:
         acc = account_service.upsert_account(pid=pid, alias=alias, lang_cd=lang_cd, is_active=True, notes=notes)
         print(f"✓ Cuenta guardada con éxito: #{acc.id} [{acc.alias}] PID={acc.pid} ({acc.lang_cd})")
-    except ValueError as exc:
+    except (DomainError, ValueError) as exc:
         print(f"✗ Error de validación Anti-Ban: {exc}")
 
 
@@ -181,7 +182,7 @@ def run_cli_user_add(auth_service: AuthService, username: str, password: str, ro
     try:
         created = auth_service.create_user(actor, username=username, password=password, role=role)
         print(f"✓ Usuario creado: #{created['id']} '{created['username']}' con rol {created['role']}")
-    except Exception as exc:
+    except (DomainError, ValueError) as exc:
         print(f"✗ Error al crear usuario: {exc}")
 
 
@@ -195,5 +196,5 @@ def run_cli_user_role(auth_service: AuthService, username: str, new_role: str) -
     try:
         updated = auth_service.update_user_role(actor, target["id"], new_role)
         print(f"✓ Rol actualizado: '{updated['username']}' ahora es {updated['role']}.")
-    except Exception as exc:
+    except (DomainError, ValueError) as exc:
         print(f"✗ Error al cambiar rol: {exc}")
