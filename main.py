@@ -14,6 +14,7 @@ from src.infrastructure.database.sqlite_repo import SQLiteRepository
 from src.infrastructure.netmarble.netmarble_client import NetmarbleClient
 from src.infrastructure.security.jwt_provider import HmacJwtProvider
 from src.infrastructure.security.password_hasher import PBKDF2PasswordHasher
+from src.infrastructure.security.tls_trust import configure_system_tls_trust
 from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 from src.presentation.api_routes import create_web_app
 from src.presentation.cli import (
@@ -84,6 +85,7 @@ def build_application_container(db_path: str = "data/sla_claimer.db"):
     Conecta Infraestructura -> Dominio -> Aplicación -> Presentación.
     """
     _load_local_env()
+    configure_system_tls_trust()
     default_pid = os.getenv("SLA_DEFAULT_PID", "").strip()
     channel_url = os.getenv("SLA_YOUTUBE_CHANNEL", "https://www.youtube.com/@NomidorLeveling/videos")
     admin_user = os.getenv("SLA_ADMIN_USER", "admin")
