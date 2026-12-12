@@ -37,6 +37,7 @@ sla-auto-claimer/
 │   │   ├── netmarble/netmarble_client.py   # Flujo 2 pasos (GET /reward + POST /coupon) + cookies reales
 │   │   ├── security/jwt_provider.py        # JWT HS256 con librería estándar (hmac + hashlib)
 │   │   ├── security/password_hasher.py     # Hashing PBKDF2-HMAC-SHA256 (stdlib)
+│   │   ├── security/tls_trust.py           # Verificación TLS contra el almacén nativo del SO (truststore)
 │   │   └── youtube/youtube_provider.py     # Lector RSS XML oficial (0% ban) + selector por ID/URL + fallback yt-dlp
 │   │
 │   └── presentation/                       # 4. CAPA DE PRESENTACIÓN (UI Web, API REST y CLI)
@@ -46,7 +47,9 @@ sla-auto-claimer/
 │
 ├── tests/
 │   ├── test_architecture_audit.py          # Auditoría AST de fronteras entre capas, imports, print() y secretos
-│   └── test_architecture_and_antiban.py    # Pruebas unitarias de dominio, anti-ban, búsqueda, catch-up y RBAC
+│   ├── test_architecture_and_antiban.py    # Pruebas unitarias de dominio, anti-ban, búsqueda, catch-up y RBAC
+│   ├── test_dashboard_polling.py           # Pruebas del filtro de logs y polling adaptativo del dashboard
+│   └── test_tls_trust.py                   # Pruebas de configuración TLS con almacén nativo del sistema
 ├── main.py                                 # Raíz de composición e inicio de la aplicación
 ├── pyproject.toml                          # Metadatos del paquete y dependencias
 └── requirements.txt
@@ -98,7 +101,7 @@ sla-auto-claimer/
 
 ### 2. Configurar variables locales (opcional)
 
-Copia `.env.example` a `.env` y ajusta tu configuración (`SLA_DEFAULT_PID`, `SLA_AUTH_ENABLED`, `SLA_ADMIN_PASSWORD`, `SLA_JWT_SECRET`). Nunca subas `.env`, `data/*.db` ni `data/.jwt_secret` a Git.
+Copia `.env.example` a `.env` y ajusta tu configuración (`SLA_DEFAULT_PID`, `SLA_AUTH_ENABLED`, `SLA_ADMIN_PASSWORD`, `SLA_JWT_SECRET`, `SLA_USE_SYSTEM_CERTS`). Nunca subas `.env`, `data/*.db` ni `data/.jwt_secret` a Git.
 
 ### 3. Iniciar la Interfaz Gráfica (Dashboard Web + API)
 
