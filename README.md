@@ -22,7 +22,7 @@ sla-auto-claimer/
 │   │   ├── exceptions.py                   # DomainError, ValidationError, NotFoundError, ConflictError, Auth*Error
 │   │   ├── ports.py                        # Interfaces ABC: IVideoProvider, ICouponRedeemer, IStorageRepository, IPasswordHasher, ITokenProvider
 │   │   ├── rbac.py                         # Roles (ADMIN / PLAYER) y permisos granulares (recurso:acción)
-│   │   ├── code_extractor.py               # Parser inteligente con filtro de Stopwords anti-basura
+│   │   ├── code_extractor.py               # Parser por confianza (HIGH/REVIEW) con soporte '_' y filtro anti-basura
 │   │   └── translations.py                 # Traducción al español de respuestas y recompensas de Netmarble
 │   │
 │   ├── application/                        # 2. CAPA DE APLICACIÓN (Casos de Uso)
@@ -48,6 +48,7 @@ sla-auto-claimer/
 ├── tests/
 │   ├── test_architecture_audit.py          # Auditoría AST de fronteras entre capas, imports, print() y secretos
 │   ├── test_architecture_and_antiban.py    # Pruebas unitarias de dominio, anti-ban, búsqueda, catch-up y RBAC
+│   ├── test_code_extractor_scoring.py      # Pruebas de extracción por confianza, '_' y revisión manual
 │   ├── test_dashboard_polling.py           # Pruebas del filtro de logs y polling adaptativo del dashboard
 │   └── test_tls_trust.py                   # Pruebas de configuración TLS con almacén nativo del sistema
 ├── main.py                                 # Raíz de composición e inicio de la aplicación
