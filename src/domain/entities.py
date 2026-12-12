@@ -76,6 +76,15 @@ class AccountSummary:
 
 
 @dataclass
+class CodeCandidate:
+    """Candidato de cupón extraído con puntuación heurística de confianza."""
+    code: str
+    confidence: int
+    tier: str  # "HIGH" (auto-reclamable) o "REVIEW" (revisión manual)
+    reasons: List[str] = field(default_factory=list)
+
+
+@dataclass
 class VideoMetadata:
     """Metadatos del último video extraído del canal de YouTube."""
     video_id: str
@@ -85,6 +94,7 @@ class VideoMetadata:
     video_url: str
     channel_name: str = "NomidorLeveling"
     extracted_codes: List[str] = field(default_factory=list)
+    review_candidates: List[CodeCandidate] = field(default_factory=list)
 
 
 @dataclass
