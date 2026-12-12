@@ -505,7 +505,11 @@ class SQLiteRepository(IStorageRepository):
             if not row:
                 return None
             description = row["description"] or ""
-            fresh_codes = CodeExtractor.extract_codes(description) if description else json.loads(row["extracted_codes_json"])
+            fresh_codes, review_candidates = (
+                CodeExtractor.analyze_description(description)
+                if description
+                else (json.loads(row["extracted_codes_json"]), [])
+            )
             return VideoMetadata(
                 video_id=row["video_id"],
                 title=row["title"],
@@ -514,6 +518,7 @@ class SQLiteRepository(IStorageRepository):
                 video_url=row["video_url"],
                 channel_name=row["channel_name"],
                 extracted_codes=fresh_codes,
+                review_candidates=review_candidates,
             )
 
     # --- Gestión de Historial y Deduplicación Anti-Ban Netmarble ---
