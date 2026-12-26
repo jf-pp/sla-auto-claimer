@@ -10,138 +10,126 @@ Guía paso a paso para instalar, iniciar y verificar **SLA Auto-Claimer** en poc
 
 ---
 
-## 1. Puesta en marcha rápida (3 pasos)
+## Paso 1: Obtener el proyecto
 
-### Paso 1: Obtener el proyecto
+Clona el repositorio y entra a la carpeta raíz (si ya lo tienes en local, solo entra a la carpeta).
 
-```bash
-git clone https://github.com/jf-pp/sla-auto-claimer.git
-cd sla-auto-claimer
+```powershell
+git clone https://github.com/jf-pp/sla-auto-claimer.git; cd sla-auto-claimer
 ```
 
-*(Si ya tienes el repositorio en local, basta con ubicarte en su carpeta raíz.)*
+---
 
-### Paso 2: Preparar el entorno virtual (`.venv`)
+## Paso 2: Preparar el entorno virtual (`.venv`)
 
-- **Windows (PowerShell):**
-  ```powershell
-  .\scripts\setup.ps1
-  ```
-  *Si PowerShell bloquea la ejecución del script, usa:*
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
-  ```
-- **Linux / macOS:**
-  ```bash
-  ./scripts/setup.sh
-  ```
+Crea el entorno virtual aislado e instala las dependencias del proyecto.
 
-### Paso 3: Iniciar la aplicación
+```powershell
+.\scripts\setup.ps1
+```
 
-- **Windows (PowerShell):**
-  ```powershell
-  .venv\Scripts\python.exe main.py
-  ```
-- **Linux / macOS:**
-  ```bash
-  .venv/bin/python main.py
-  ```
-
-Al iniciar verás el servidor escuchando en `http://127.0.0.1:8000` y se abrirá tu navegador automáticamente **sin pantalla de login** (modo local por defecto).
-
-- Para **no abrir el navegador** automáticamente: añade `--no-browser`.
-- Si el **puerto `8000` está ocupado**: añade `--port 8080`.
-- Para exponer en otra interfaz local: añade `--host <IP>`.
+- **Si PowerShell bloquea el script:** ejecuta `powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1`.
+- **En Linux / macOS:** ejecuta `./scripts/setup.sh`.
 
 ---
 
-## 2. Primer uso (registrar cuenta y canjear códigos)
+## Paso 3: Configurar variables locales (opcional)
 
-Elige la forma que prefieras para dar de alta tu primera cuenta de jugador (PID hexadecimal de 32 caracteres):
+No es obligatorio para el uso local básico. Si necesitas personalizar RBAC, un PID inicial o certificados TLS, copia la plantilla `.env.example` (en Linux/macOS usa `cp .env.example .env`).
 
-- **Opción A — Panel Web (recomendada):** abre `http://127.0.0.1:8000`, agrega tu cuenta con su PID y un alias, y pulsa sincronizar para buscar y canjear los códigos nuevos.
-- **Opción B — Consola (CLI):**
-  ```powershell
-  # Registrar una cuenta y revisar su estado
-  .venv\Scripts\python.exe main.py --account-add <PID_32_HEX> "Mi Cuenta"
-  .venv\Scripts\python.exe main.py --status
+```powershell
+Copy-Item .env.example .env
+```
 
-  # Buscar códigos nuevos en @NomidorLeveling y canjearlos
-  .venv\Scripts\python.exe main.py --cli
+Variables principales de `.env` (nunca subas `.env`, PIDs reales ni claves a Git):
 
-  # Otras consultas útiles
-  .venv\Scripts\python.exe main.py --list-videos          # Ver últimos videos del canal
-  .venv\Scripts\python.exe main.py --redeem <CODIGO>      # Canje manual
-  .venv\Scripts\python.exe main.py --search <CONSULTA>    # Buscar en el historial local
-  ```
-  *(En Linux/macOS sustituye `.venv\Scripts\python.exe` por `.venv/bin/python`.)*
-- **Opción C — Carga automática desde `.env`:** define `SLA_DEFAULT_PID` en tu archivo `.env` local (ver sección 3) para que la cuenta se registre al arrancar.
+- **`SLA_DEFAULT_PID`** (por defecto vacío): PID hexadecimal de 32 caracteres para registrar una cuenta automáticamente al arrancar; si se omite no se crea ninguna.
+- **`SLA_AUTH_ENABLED`** (por defecto `false`): cambia a `true` para activar login, roles `ADMIN`/`PLAYER` y aislamiento por propietario.
+- **`SLA_ADMIN_USER`** (por defecto `admin`): usuario administrador inicial cuando `SLA_AUTH_ENABLED=true`.
+- **`SLA_ADMIN_PASSWORD`** (por defecto `cambia_esta_clave_segura`): **obligatorio cambiarla** antes de activar `SLA_AUTH_ENABLED=true` fuera de pruebas.
+- **`SLA_JWT_SECRET`** (por defecto auto-generada): clave propia opcional (mínimo 16 caracteres) para firmar JWT; si se omite se guarda en `data/.jwt_secret`.
+- **`SLA_USE_SYSTEM_CERTS`** (por defecto `true`): usa el almacén TLS nativo del sistema operativo (`truststore`) para proxies o antivirus HTTPS; pon `false` solo si prefieres usar únicamente el bundle estándar de `certifi`.
 
 ---
 
-## 3. Configuración opcional (`.env`)
+## Paso 4: Iniciar el Dashboard Web + API
 
-No es obligatorio crear `.env` para el uso local básico. Si necesitas personalizar puertos de cuentas, roles RBAC o TLS, copia la plantilla:
+Arranca el servidor local en `http://127.0.0.1:8000` (en Linux/macOS usa `.venv/bin/python main.py`). El navegador se abrirá automáticamente **sin pantalla de login**.
 
-- **Windows (PowerShell):**
-  ```powershell
-  Copy-Item .env.example .env
-  ```
-- **Linux / macOS:**
-  ```bash
-  cp .env.example .env
-  ```
+```powershell
+.venv\Scripts\python.exe main.py
+```
 
-| Variable | Valor por defecto | Cuándo cambiarla |
-| :--- | :--- | :--- |
-| `SLA_DEFAULT_PID` | *(vacío)* | Si quieres registrar automáticamente una cuenta al arrancar (PID de 32 hex; si se deja vacío no se crea ninguna). |
-| `SLA_AUTH_ENABLED` | `false` | Cambia a `true` para activar login, roles `ADMIN`/`PLAYER` y aislamiento por propietario. |
-| `SLA_ADMIN_USER` | `admin` | Solo si activas `SLA_AUTH_ENABLED=true` y deseas otro usuario administrador inicial. |
-| `SLA_ADMIN_PASSWORD` | `cambia_esta_clave_segura` | **Obligatorio cambiarla** antes de usar `SLA_AUTH_ENABLED=true` fuera de pruebas. |
-| `SLA_JWT_SECRET` | *(auto-generada)* | Opcional (mínimo 16 caracteres) para fijar tu propia clave de firma de sesiones JWT; si se omite se guarda en `data/.jwt_secret`. |
-| `SLA_USE_SYSTEM_CERTS` | `true` | Mantener en `true` en equipos con proxy o antivirus HTTPS (`truststore`). Pon `false` solo si prefieres usar únicamente el bundle estándar de `certifi`. |
-
-> Nunca subas `.env`, PIDs reales ni claves a Git.
+- **Sin abrir el navegador:** añade `--no-browser`.
+- **Si el puerto `8000` está ocupado:** añade `--port 8080`.
+- **Otra interfaz local:** añade `--host <IP>`.
 
 ---
 
-## 4. Verificación y pruebas (desarrollo)
+## Paso 5: Registrar tu primera cuenta
 
-- **Suite de pruebas unitarias + auditoría de fronteras AST:**
-  - Windows:
-    ```powershell
-    .venv\Scripts\python.exe -m unittest discover -s tests -v
-    ```
-  - Linux / macOS:
-    ```bash
-    .venv/bin/python -m unittest discover -s tests -v
-    ```
-- **Validación estructural (nombrado `.ls-lint.yml` y contexto):**
-  ```powershell
-  # Fallback local con git_guard.py (o `harness check --path .` si está en PATH)
-  .venv\Scripts\python.exe -B .git\hooks\git_guard.py --check-all
-  ```
+Puedes agregar tu cuenta (PID hexadecimal de 32 caracteres) directamente desde el **Panel Web** en `http://127.0.0.1:8000` (recomendado), o desde consola con este comando:
+
+```powershell
+.venv\Scripts\python.exe main.py --account-add <PID_32_HEX> "Mi Cuenta"
+```
+
+- **En Linux / macOS:** sustituye `.venv\Scripts\python.exe` por `.venv/bin/python`.
+- **Alternativa automática:** define `SLA_DEFAULT_PID` en `.env` (ver Paso 3).
 
 ---
 
-## 5. Datos locales (fuera de Git)
+## Paso 6: Ejecutar sincronización o canje desde consola (opcional)
 
-Todos estos archivos se generan en local y están excluidos por `.gitignore`:
+Si prefieres usar la aplicación sin abrir el panel web, busca códigos nuevos en `@NomidorLeveling` y canjéalos desde consola:
 
-| Ruta | Contenido |
-| :--- | :--- |
-| `.env` | Variables de entorno locales y configuración de acceso. |
-| `data/sla_claimer.db` | Base de datos SQLite con cuentas, historial de canjes y usuarios. |
-| `data/.jwt_secret` | Clave local generada automáticamente para firmar JWT (si no se fija `SLA_JWT_SECRET`). |
+```powershell
+.venv\Scripts\python.exe main.py --cli
+```
+
+Otros comandos CLI útiles (en Linux/macOS usa `.venv/bin/python`):
+
+- **Ver cuentas y estadísticas:** `.venv\Scripts\python.exe main.py --status`
+- **Ver últimos videos del canal:** `.venv\Scripts\python.exe main.py --list-videos`
+- **Canjear código manual:** `.venv\Scripts\python.exe main.py --redeem <CODIGO>`
+- **Buscar en historial local:** `.venv\Scripts\python.exe main.py --search <CONSULTA>`
 
 ---
 
-## 6. Solución rápida de problemas
+## Verificación y pruebas (desarrollo)
 
-| Síntoma | Causa probable | Solución |
-| :--- | :--- | :--- |
-| PowerShell bloquea `.\scripts\setup.ps1` | Política de ejecución restringida en Windows | Ejecutar `powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1`. |
-| `python` abre Microsoft Store o no encuentra paquetes | Alias de Windows o uso del Python global | Ejecutar `.\scripts\setup.ps1` y usar siempre `.venv\Scripts\python.exe`. |
-| Error SSL/TLS (`unable to get local issuer certificate`) | Proxy corporativo o antivirus con inspección HTTPS | Confirmar `SLA_USE_SYSTEM_CERTS=true`; si tienes un bundle CA propio, define `SSL_CERT_FILE` o `REQUESTS_CA_BUNDLE` (tienen prioridad automática). |
-| No abre `http://127.0.0.1:8000` o error de dirección en uso | Puerto `8000` ocupado por otro proceso | Iniciar con `--port 8080` (ej. `.venv\Scripts\python.exe main.py --port 8080`). |
-| Se detiene el canje (Circuit Breaker: `HTTP 403`/`429` o `INVALID_PID`) | Protección automática anti-ban o PID mal formado | Revisa el formato del PID (32 hex; la cuenta inválida se auto-pausa) y espera antes de reintentar para no saturar el portal. |
+### Ejecutar suite de pruebas y auditoría AST
+
+Ejecuta las pruebas unitarias y las reglas de fronteras entre capas (en Linux/macOS usa `.venv/bin/python -m unittest discover -s tests -v`).
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+### Validar nombrado (`.ls-lint.yml`) y contexto
+
+Ejecuta el validador estructural local (o `harness check --path .` si `harness` está instalado en `PATH`).
+
+```powershell
+.venv\Scripts\python.exe -B .git\hooks\git_guard.py --check-all
+```
+
+---
+
+## Datos locales (excluidos de Git)
+
+Todos estos archivos se generan en local y están protegidos por `.gitignore`:
+
+- **`.env`**: variables de entorno locales y configuración de acceso.
+- **`data/sla_claimer.db`**: base de datos SQLite con cuentas, historial de canjes y usuarios.
+- **`data/.jwt_secret`**: clave local generada automáticamente para firmar JWT (si no se fija `SLA_JWT_SECRET`).
+
+---
+
+## Solución rápida de problemas
+
+- **PowerShell bloquea `.\scripts\setup.ps1`:** política de ejecución restringida en Windows. Ejecuta `powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1`.
+- **`python` abre Microsoft Store o no encuentra paquetes:** alias vacío de Windows o uso del Python global. Ejecuta `.\scripts\setup.ps1` y usa siempre `.venv\Scripts\python.exe`.
+- **Error SSL/TLS (`unable to get local issuer certificate`):** proxy corporativo o antivirus con inspección HTTPS. Confirma `SLA_USE_SYSTEM_CERTS=true`; si usas un bundle CA propio, define `SSL_CERT_FILE` o `REQUESTS_CA_BUNDLE` (tienen prioridad automática).
+- **No abre `http://127.0.0.1:8000` o puerto en uso:** otro proceso ocupa el puerto `8000`. Inicia con `.venv\Scripts\python.exe main.py --port 8080`.
+- **Se detiene el canje (Circuit Breaker: `HTTP 403`/`429` o `INVALID_PID`):** protección automática anti-ban o PID mal formado. Revisa que el PID tenga 32 caracteres hexadecimales (la cuenta inválida se auto-pausa) y espera antes de reintentar para no saturar el portal.
