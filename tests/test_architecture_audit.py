@@ -1,6 +1,5 @@
-"""Plantilla de auditoría arquitectónica, de higiene y de seguridad.
+"""Auditoría arquitectónica, de higiene y de seguridad del repositorio.
 
-Copiar a ``tests/test_architecture_audit.py`` en cada proyecto Python.
 Usa exclusivamente la librería estándar (``ast``, ``unittest``, ``pathlib``).
 """
 
@@ -55,6 +54,7 @@ AI_REFERENCE_PATTERNS = (
     ".agents",
     "AGENTS.md",
     ".gemini",
+    "-".join(("project", "engineering", "harness")),
     "project-layered-harness",
     "git-layered-workflow",
     "blueprint-library",
@@ -69,6 +69,63 @@ SECRET_PATTERNS = (
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
 )
+
+PRODUCT_TEXT_EXTENSIONS = {
+    ".md",
+    ".txt",
+    ".yml",
+    ".yaml",
+    ".ps1",
+    ".sh",
+    ".py",
+    ".toml",
+    ".json",
+}
+
+PRODUCT_ROOT_FILES = (
+    "main.py",
+    "README.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    "project.meta.yaml",
+    ".gitignore",
+    ".env.example",
+    "pyproject.toml",
+    "requirements.txt",
+)
+
+
+def _iter_product_text_files() -> list[Path]:
+    files: list[Path] = []
+    files.extend(_iter_python_files(SRC_DIR))
+    files.extend(_iter_python_files(PROJECT_ROOT / "tests"))
+    for root_name in PRODUCT_ROOT_FILES:
+        path = PROJECT_ROOT / root_name
+        if path.is_file():
+            files.append(path)
+    for subdir in (
+        PROJECT_ROOT / "docs",
+        PROJECT_ROOT / "scripts",
+        PROJECT_ROOT / ".github" / "workflows",
+    ):
+        if not subdir.is_dir():
+            continue
+        for path in sorted(subdir.rglob("*")):
+            if (
+                path.is_file()
+                and "__pycache__" not in path.parts
+                and path.suffix.lower() in PRODUCT_TEXT_EXTENSIONS
+            ):
+                files.append(path)
+    return files
+
+
+def _is_noop_stmt(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+        return stmt.value.value is Ellipsis or isinstance(stmt.value.value, str)
+    return False
 
 
 def _iter_python_files(directory: Path) -> list[Path]:
@@ -179,6 +236,8 @@ def _collect_imports(
         for alias in node.names:
             if alias.name == "*":
                 continue
+            if alias.asname == alias.name:
+                continue
             bound = alias.asname or alias.name
             imported.append((node.lineno, bound))
 
@@ -214,9 +273,27 @@ def _collect_used_names(tree: ast.AST) -> set[str]:
                     if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                         used.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sub.value))
         elif isinstance(node, ast.AnnAssign):
+            if (
+                isinstance(node.target, ast.Name)
+                and node.target.id == "__all__"
+                and node.value is not None
+            ):
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        used.add(sub.value)
             for sub in ast.walk(node.annotation):
                 if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                     used.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", sub.value))
+        elif isinstance(node, ast.Assign):
+            if any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        used.add(sub.value)
+        elif isinstance(node, ast.AugAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        used.add(sub.value)
     return used
 
 
@@ -301,22 +378,28 @@ class TestArchitectureAudit(unittest.TestCase):
 
         self.assertEqual([], violations, "Uso de print() fuera de presentation:\n" + "\n".join(violations))
 
+    def test_no_silent_except_blocks(self) -> None:
+        targets = _iter_python_files(SRC_DIR)
+        main_py = PROJECT_ROOT / "main.py"
+        if main_py.exists():
+            targets.append(main_py)
+
+        violations: list[str] = []
+        for py_file in targets:
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            rel = py_file.relative_to(PROJECT_ROOT)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.ExceptHandler)
+                    and node.body
+                    and all(_is_noop_stmt(stmt) for stmt in node.body)
+                ):
+                    violations.append(f"{rel}:{node.lineno} bloque except silencioso (pass/...)")
+
+        self.assertEqual([], violations, "Bloques except silenciosos detectados:\n" + "\n".join(violations))
+
     def test_zero_ai_harness_references_in_product_files(self) -> None:
-        candidate_files: list[Path] = []
-        candidate_files.extend(_iter_python_files(SRC_DIR))
-        candidate_files.extend(_iter_python_files(PROJECT_ROOT / "tests"))
-        for root_name in (
-            "main.py",
-            "README.md",
-            "CONTRIBUTING.md",
-            ".gitignore",
-            ".env.example",
-            "pyproject.toml",
-            "requirements.txt",
-        ):
-            path = PROJECT_ROOT / root_name
-            if path.exists():
-                candidate_files.append(path)
+        candidate_files = _iter_product_text_files()
 
         findings: list[str] = []
         for path in candidate_files:
@@ -334,13 +417,7 @@ class TestArchitectureAudit(unittest.TestCase):
         self.assertEqual([], findings, "Acoplamiento con archivos de IA:\n" + "\n".join(findings))
 
     def test_no_hardcoded_secrets_in_product_files(self) -> None:
-        candidate_files: list[Path] = []
-        candidate_files.extend(_iter_python_files(SRC_DIR))
-        candidate_files.extend(_iter_python_files(PROJECT_ROOT / "tests"))
-        for root_name in ("main.py", ".env.example", "README.md", "CONTRIBUTING.md"):
-            path = PROJECT_ROOT / root_name
-            if path.exists():
-                candidate_files.append(path)
+        candidate_files = _iter_product_text_files()
 
         findings: list[str] = []
         for path in candidate_files:
