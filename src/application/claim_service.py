@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import random
 import threading
@@ -94,7 +94,7 @@ class AutoClaimService:
         video = self.video_provider.get_latest_video()
         if not video:
             return self.repo.get_last_processed_video()
-        video.extracted_codes = CodeExtractor.extract_codes(video.description)
+        video.extracted_codes, video.review_candidates = CodeExtractor.analyze_description(video.description)
         return video
 
     def preview_video(self, video_ref: Optional[str] = None) -> Optional[VideoMetadata]:
@@ -104,7 +104,7 @@ class AutoClaimService:
         video = self.video_provider.get_video_by_id_or_url(video_ref.strip())
         if not video:
             return None
-        video.extracted_codes = CodeExtractor.extract_codes(video.description)
+        video.extracted_codes, video.review_candidates = CodeExtractor.analyze_description(video.description)
         return video
 
     def list_recent_videos(
@@ -129,7 +129,7 @@ class AutoClaimService:
         if not cache_valid:
             fetched = self.video_provider.get_recent_videos(limit=limit)
             for v in fetched:
-                v.extracted_codes = CodeExtractor.extract_codes(v.description)
+                v.extracted_codes, v.review_candidates = CodeExtractor.analyze_description(v.description)
             if fetched:
                 self._recent_videos_cache = fetched
                 self._recent_videos_fetched_at = now
@@ -159,6 +159,8 @@ class AutoClaimService:
                     "extracted_codes": v.extracted_codes,
                     "codes_count": len(v.extracted_codes),
                     "pending_codes_count": pending_count,
+                    "review_candidates": [asdict(c) for c in v.review_candidates],
+                    "review_candidates_count": len(v.review_candidates),
                     "is_processed": is_processed,
                 }
             )
@@ -228,7 +230,7 @@ class AutoClaimService:
                     self.last_run_report = report
                     return report
 
-            video.extracted_codes = CodeExtractor.extract_codes(video.description)
+            video.extracted_codes, video.review_candidates = CodeExtractor.analyze_description(video.description)
             report.video = video
             report.extracted_codes = video.extracted_codes
 
@@ -240,6 +242,15 @@ class AutoClaimService:
                 on_log,
                 owner_user_id=resolved.user_id,
             )
+            if video.review_candidates:
+                self._emit_log(
+                    f"Detectado(s) {len(video.review_candidates)} posible(s) código(s) para revisión manual "
+                    f"en el panel (no enviados automáticamente a Netmarble): "
+                    f"{', '.join(c.code for c in video.review_candidates)}",
+                    report,
+                    on_log,
+                    owner_user_id=resolved.user_id,
+                )
 
             accounts = self.repo.get_accounts(only_active=True, owner_user_id=owner_id)
             if not accounts:
@@ -328,7 +339,7 @@ class AutoClaimService:
             valid_codes: List[str] = []
             for raw in raw_codes:
                 clean = raw.strip().upper()
-                if CodeExtractor.is_valid_coupon_format(clean, strict=False):
+                if CodeExtractor.is_valid_coupon_format(clean, strict=False, allow_hyphen=True):
                     if clean not in valid_codes:
                         valid_codes.append(clean)
                 else:

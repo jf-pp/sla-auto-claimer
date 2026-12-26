@@ -219,6 +219,10 @@
               <div id="videoCodesList" class="flex flex-wrap gap-2 mt-2">
                 <span class="text-xs text-slate-500 italic">Sin códigos cargados aún</span>
               </div>
+              <div id="videoReviewCandidatesBox" class="hidden mt-3 pt-3 border-t border-slate-800/80 space-y-2">
+                <span class="text-xs font-medium text-amber-300">🔎 Posibles códigos para revisión manual (no enviados automáticamente):</span>
+                <div id="videoReviewCandidatesList" class="flex flex-wrap gap-2"></div>
+              </div>
             </div>
           </div>
 
@@ -555,7 +559,13 @@
       user: null,
       permissions: new Set(),
     };
+    const DASHBOARD_POLL_ACTIVE_MS = 2500;
+    const DASHBOARD_POLL_IDLE_MS = 15000;
+    const DASHBOARD_ACTIVE_BOOST_MS = 8000;
     let dashboardPollTimer = null;
+    let isDashboardFetchInFlight = false;
+    let lastEngineRunning = false;
+    let activePollBoostUntil = 0;
     let currentHistoryFilterPid = null;
     let currentHistorySearchQuery = '';
     let currentHistoryStatusFilter = '';
@@ -690,6 +700,33 @@
           `<span class="px-3 py-1 rounded-lg bg-violet-950/80 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold">${escapeHtml(code)}</span>`
         ).join('');
       }
+
+      const reviewBox = document.getElementById('videoReviewCandidatesBox');
+      const reviewList = document.getElementById('videoReviewCandidatesList');
+      const reviewCandidates = video.review_candidates || [];
+      if (reviewCandidates.length === 0) {
+        reviewBox.classList.add('hidden');
+        reviewList.innerHTML = '';
+      } else {
+        reviewBox.classList.remove('hidden');
+        const canRedeem = hasPermission('claims:execute');
+        reviewList.innerHTML = reviewCandidates.map(c => {
+          const safeCode = escapeHtml(c.code || '');
+          const confidence = Number(c.confidence || 0);
+          const reasonsText = escapeHtml((c.reasons || []).join(' • ') || 'Candidato atípico detectado');
+          const approveBtn = canRedeem
+            ? `<button type="button" onclick="approveReviewCandidate('${safeCode}')" class="px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-semibold transition">✓ Aprobar y canjear</button>`
+            : '';
+          return `
+            <div title="${reasonsText}" class="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-amber-500/40">
+              <span class="font-mono text-xs font-bold text-amber-200">${safeCode}</span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">${confidence}%</span>
+              ${approveBtn}
+              <button type="button" onclick="loadCandidateIntoManualInput('${safeCode}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[11px] transition">📋 Al campo manual</button>
+            </div>
+          `;
+        }).join('');
+      }
     }
 
     function renderRecentVideosList() {
@@ -704,7 +741,7 @@
 
       section.classList.remove('hidden');
       const filtered = onlyWithCodes
-        ? cachedRecentVideos.filter(v => (v.codes_count || 0) > 0)
+        ? cachedRecentVideos.filter(v => (v.codes_count || 0) > 0 || (v.review_candidates_count || 0) > 0)
         : cachedRecentVideos;
 
       document.getElementById('recentVideosHeader').textContent =
@@ -720,6 +757,7 @@
         const pub = v.published_at ? String(v.published_at).slice(0, 10) : '';
         const count = v.codes_count || 0;
         const pending = v.pending_codes_count || 0;
+        const reviewCount = v.review_candidates_count || 0;
 
         let pill = '';
         if (count > 0 && pending > 0) {
@@ -729,6 +767,9 @@
         } else {
           pill = `<span class="shrink-0 px-2 py-0.5 text-[10px] rounded-full bg-slate-800 text-slate-400 border border-slate-700">Sin códigos / Otro juego</span>`;
         }
+        const reviewPill = reviewCount > 0
+          ? `<span class="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">+${reviewCount} a revisar</span>`
+          : '';
 
         const rowClass = isSelected
           ? 'bg-violet-950/60 border-violet-500/70 ring-1 ring-violet-500/40'
@@ -745,7 +786,7 @@
                 ${pub ? pub + ' • ' : ''}ID: ${escapeHtml(v.video_id)}${v.is_processed ? ' • ✓ Analizado antes' : ''}
               </p>
             </div>
-            ${pill}
+            <div class="flex items-center gap-1.5 shrink-0">${reviewPill}${pill}</div>
           </button>
         `;
       }).join('');
@@ -852,8 +893,34 @@
       }).join('');
     }
 
-    async function fetchDashboard() {
+    function stopDashboardPolling() {
+      if (dashboardPollTimer) {
+        clearTimeout(dashboardPollTimer);
+        dashboardPollTimer = null;
+      }
+    }
+
+    function scheduleNextDashboardPoll() {
+      stopDashboardPolling();
+      if (document.visibilityState === 'hidden') return;
       if (authState.enabled && !authState.authenticated) return;
+      const shouldPollFast = lastEngineRunning || Date.now() < activePollBoostUntil;
+      const delayMs = shouldPollFast ? DASHBOARD_POLL_ACTIVE_MS : DASHBOARD_POLL_IDLE_MS;
+      dashboardPollTimer = setTimeout(() => {
+        fetchDashboard();
+      }, delayMs);
+    }
+
+    async function fetchDashboard(boostActive = false) {
+      if (boostActive) {
+        activePollBoostUntil = Date.now() + DASHBOARD_ACTIVE_BOOST_MS;
+      }
+      if (authState.enabled && !authState.authenticated) {
+        stopDashboardPolling();
+        return;
+      }
+      if (isDashboardFetchInFlight) return;
+      isDashboardFetchInFlight = true;
       try {
         const params = new URLSearchParams();
         if (currentHistoryFilterPid) params.set('account_pid', currentHistoryFilterPid);
@@ -863,12 +930,16 @@
         const url = qs ? `/api/dashboard?${qs}` : '/api/dashboard';
         const res = await fetch(url);
         if (res.status === 401) {
+          lastEngineRunning = false;
+          activePollBoostUntil = 0;
+          stopDashboardPolling();
           authState.authenticated = false;
           applyAuthVisibility();
           return;
         }
         if (!res.ok) return;
         const data = await res.json();
+        lastEngineRunning = Boolean(data.is_running);
 
         // Estado del motor
         const dot = document.getElementById('statusDot');
@@ -961,6 +1032,9 @@
         }
       } catch (e) {
         console.error(e);
+      } finally {
+        isDashboardFetchInFlight = false;
+        scheduleNextDashboardPoll();
       }
     }
 
@@ -1044,8 +1118,10 @@
       if (!res.ok) {
         const err = await res.json();
         alert(err.detail || `No se pudo poner al día la cuenta ${alias}.`);
+        fetchDashboard();
+        return;
       }
-      fetchDashboard();
+      fetchDashboard(true);
     }
 
     async function deleteAccount(pid) {
@@ -1184,8 +1260,10 @@
       if (!res.ok) {
         const err = await res.json();
         alert(err.detail || 'No se pudo iniciar la sincronización.');
+        fetchDashboard();
+        return;
       }
-      fetchDashboard();
+      fetchDashboard(true);
     }
 
     function highlightMatch(text, query) {
@@ -1394,7 +1472,7 @@
         return;
       }
 
-      if (activeToken.length >= 6 && /^[A-Z0-9]{6,18}$/.test(activeToken)) {
+      if (activeToken.length >= 6 && activeToken.length <= 24 && /^[A-Z0-9]+(?:[_-][A-Z0-9]+)*$/.test(activeToken) && /[A-Z]/.test(activeToken)) {
         hintEl.className = 'text-xs rounded-xl px-3.5 py-2 border bg-emerald-950/50 border-emerald-500/40 text-emerald-300';
         hintEl.innerHTML = `✅ <strong>${escapeHtml(activeToken)}</strong> no aparece en tu historial local. ¡Parece ser un código nuevo listo para reclamar!`;
         hintEl.classList.remove('hidden');
@@ -1486,12 +1564,43 @@
       }
     });
 
+    async function approveReviewCandidate(code) {
+      const clean = String(code || '').trim().toUpperCase();
+      if (!clean) return;
+      const res = await fetch('/api/claims/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codes: [clean] })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || `No se pudo iniciar el canje para ${clean}.`);
+        fetchDashboard();
+        return;
+      }
+      fetchDashboard(true);
+    }
+
+    function loadCandidateIntoManualInput(code) {
+      const clean = String(code || '').trim().toUpperCase();
+      const input = document.getElementById('manualCodesInput');
+      if (!input || !clean) return;
+      const current = input.value.trim();
+      const existing = current ? current.split(/[\s,;]+/).filter(Boolean).map(t => t.toUpperCase()) : [];
+      if (!existing.includes(clean)) {
+        input.value = current ? `${current}, ${clean}` : clean;
+      }
+      onManualCodeInput();
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      input.focus();
+    }
+
     async function redeemManual() {
       const input = document.getElementById('manualCodesInput');
       const raw = input.value.trim();
       if (!raw) return;
       const codes = raw.split(/[\s,;]+/).filter(Boolean);
-      await fetch('/api/claims/manual', {
+      const res = await fetch('/api/claims/manual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ codes })
@@ -1499,7 +1608,7 @@
       input.value = '';
       closeAutocomplete('manual');
       document.getElementById('manualCodeStatusHint').classList.add('hidden');
-      fetchDashboard();
+      fetchDashboard(res.ok);
     }
 
     async function toggleScheduler() {
@@ -1585,9 +1694,6 @@
       if (!authState.enabled || authState.authenticated) {
         await fetchDashboard();
       }
-      if (!dashboardPollTimer) {
-        dashboardPollTimer = setInterval(fetchDashboard, 2500);
-      }
     }
 
     async function submitLogin(e) {
@@ -1619,6 +1725,9 @@
 
     async function logoutSession() {
       await fetch('/api/auth/logout', { method: 'POST' });
+      lastEngineRunning = false;
+      activePollBoostUntil = 0;
+      stopDashboardPolling();
       authState.authenticated = false;
       authState.user = null;
       authState.permissions = new Set();
@@ -1710,6 +1819,9 @@
         }
       } catch (e) {
         console.error(e);
+      } finally {
+        isDashboardFetchInFlight = false;
+        scheduleNextDashboardPoll();
       }
     }
 
@@ -1758,6 +1870,14 @@
       }
       loadAdminUsersAndAudit();
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        stopDashboardPolling();
+      } else if (!authState.enabled || authState.authenticated) {
+        fetchDashboard();
+      }
+    });
 
     initAuthAndDashboard();
   </script>

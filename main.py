@@ -1,4 +1,5 @@
 import argparse
+import copy
 import logging
 import os
 import secrets
@@ -14,6 +15,7 @@ from src.infrastructure.database.sqlite_repo import SQLiteRepository
 from src.infrastructure.netmarble.netmarble_client import NetmarbleClient
 from src.infrastructure.security.jwt_provider import HmacJwtProvider
 from src.infrastructure.security.password_hasher import PBKDF2PasswordHasher
+from src.infrastructure.security.tls_trust import configure_system_tls_trust
 from src.infrastructure.youtube.youtube_provider import YouTubeProvider
 from src.presentation.api_routes import create_web_app
 from src.presentation.cli import (
@@ -32,6 +34,36 @@ from src.presentation.cli import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class DashboardPollingLogFilter(logging.Filter):
+    """Suprime únicamente los logs HTTP 200 repetitivos de polling en GET /api/dashboard."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) < 5:
+            return True
+        method = str(args[1]).upper()
+        path = str(args[2])
+        try:
+            status_code = int(args[4])
+        except (TypeError, ValueError):
+            status_code = 0
+        if method == "GET" and (path == "/api/dashboard" or path.startswith("/api/dashboard?")) and status_code == 200:
+            return False
+        return True
+
+
+def _build_uvicorn_log_config() -> dict:
+    """Construye una copia aislada de LOGGING_CONFIG con filtro para el polling del dashboard."""
+    log_config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    log_config.setdefault("filters", {})["suppress_dashboard_polling"] = {
+        "()": DashboardPollingLogFilter,
+    }
+    log_config.setdefault("loggers", {}).setdefault("uvicorn.access", {})[
+        "filters"
+    ] = ["suppress_dashboard_polling"]
+    return log_config
 
 
 def _load_local_env(env_path: str = ".env") -> None:
@@ -84,6 +116,7 @@ def build_application_container(db_path: str = "data/sla_claimer.db"):
     Conecta Infraestructura -> Dominio -> Aplicación -> Presentación.
     """
     _load_local_env()
+    configure_system_tls_trust()
     default_pid = os.getenv("SLA_DEFAULT_PID", "").strip()
     channel_url = os.getenv("SLA_YOUTUBE_CHANNEL", "https://www.youtube.com/@NomidorLeveling/videos")
     admin_user = os.getenv("SLA_ADMIN_USER", "admin")
@@ -300,7 +333,13 @@ def main() -> None:
             webbrowser.open(url)
         threading.Thread(target=_open_browser, daemon=True).start()
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        log_config=_build_uvicorn_log_config(),
+    )
 
 
 if __name__ == "__main__":
