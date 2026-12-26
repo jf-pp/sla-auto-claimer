@@ -2,6 +2,17 @@
 
 Todos los cambios notables de este proyecto se documentan en este archivo siguiendo el formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Semantic Versioning](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Added
+- **Confianza TLS nativa del sistema operativo (`truststore`, `SLA_USE_SYSTEM_CERTS`, ADR-0004):** activación en el arranque manteniendo verificación estricta y respetando variables CA personalizadas.
+- **Extracción por puntuación de confianza y revisión manual (ADR-0006):** soporte de guiones bajos internos en `CodeExtractor`, clasificación `HIGH`/`REVIEW` y visualización/aprobación manual de candidatos en UI y API.
+- **Metadatos y validación estructural del repositorio:** `project.meta.yaml`, `docs/STATUS.md`, `.ls-lint.yml`, regla `data/*.db-shm` en `.gitignore` y auditoría AST de bloques `except` silenciosos con cobertura ampliada a `docs/`, `scripts/` y `.github/workflows/`.
+
+### Changed
+- **Polling adaptativo del dashboard y logs limpios (ADR-0005):** reemplazo de `setInterval` fijo por polling consciente de visibilidad y filtrado selectivo de `GET /api/dashboard 200` en `uvicorn.access`.
+- **Convenciones y empaquetado:** incorporación del scope `docs` en `CONTRIBUTING.md`, sección `[tool.setuptools.packages.find]` en `pyproject.toml` y alineación de comentarios en `.github/workflows/ci.yml`.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
