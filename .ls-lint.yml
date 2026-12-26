@@ -1,0 +1,53 @@
+ls:
+  .dir: kebab-case
+  .md: SCREAMING_SNAKE_CASE | kebab-case
+  .yml: kebab-case
+  .yaml: kebab-case | point.case
+  .json: kebab-case | point.case
+  .sh: kebab-case | snake_case
+  .ps1: kebab-case | snake_case
+  .py: snake_case
+  .html: kebab-case | snake_case
+  .toml: kebab-case | snake_case
+  .txt: kebab-case | snake_case
+
+  docs:
+    .dir: kebab-case
+    .md: SCREAMING_SNAKE_CASE | kebab-case
+
+  docs/adr:
+    .md: regex:^[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*$
+
+  scripts:
+    .dir: kebab-case
+    .sh: kebab-case
+    .ps1: kebab-case
+    .py: snake_case
+
+  src:
+    .dir: snake_case
+    .py: snake_case | regex:^__[a-z0-9_]+__$
+    .html: kebab-case | snake_case
+
+  tests:
+    .dir: snake_case
+    .py: snake_case | regex:^__[a-z0-9_]+__$
+
+ignore:
+  - .git
+  - .github/modernize
+  - bin
+  - obj
+  - node_modules
+  - .venv
+  - venv
+  - .dotnet_cli
+  - .vs
+  - .vscode
+  - .idea
+  - .pytest_cache
+  - __pycache__
+  - TestResults
+  - dist
+  - build
+  - data
