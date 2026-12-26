@@ -32,6 +32,7 @@
   - `test_tls_trust.py`
 - `scripts/`: `setup.ps1`, `setup.sh`.
 - `.github/workflows/ci.yml`: pipeline CI de pruebas y auditoría AST.
+- `docs/runbook.md`: guía operativa de requisitos, inicialización, ejecución, pruebas y resolución de problemas frecuentes.
 - `docs/adr/`: registros de decisiones arquitectónicas `0001` a `0006`.
 
 ## Decisiones tomadas
