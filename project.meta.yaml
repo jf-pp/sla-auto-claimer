@@ -1,0 +1,17 @@
+id: sla-auto-claimer
+name: SLA Auto-Claimer
+status: active
+stage: beta
+visibility: private
+stack:
+  - python
+tags:
+  - automation
+  - fastapi
+  - sqlite
+  - rbac
+  - anti-ban
+summary: Automatización en Python con arquitectura limpia de 4 capas, escudo Anti-Ban y RBAC opcional para extraer y canjear códigos de Solo Leveling: ARISE.
+repo: https://github.com/jf-pp/sla-auto-claimer.git
+architecture: clean-layered
+level: C

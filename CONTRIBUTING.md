@@ -71,7 +71,8 @@ Para mantener coherencia con nuestra **Arquitectura por Capas**, usa siempre uno
 * `infrastructure`: Cambios en `src/infrastructure/` (`netmarble_client`, `youtube_provider`, `sqlite_repo`, `security/`).
 * `presentation`: Cambios en `src/presentation/` (`api_routes`, `cli`, `web/templates`).
 * `tests`: Cambios en `tests/` (pruebas unitarias y auditoría AST de arquitectura).
-* `config` / `core`: Cambios en `main.py`, `.gitignore`, `requirements.txt`, `pyproject.toml`, `scripts/`, `.github/workflows/`.
+* `docs`: Cambios en `docs/` (`docs/STATUS.md`, `docs/adr/`), `README.md`, `CONTRIBUTING.md` y `CHANGELOG.md`.
+* `config` / `core`: Cambios en `main.py`, `.gitignore`, `.ls-lint.yml`, `project.meta.yaml`, `requirements.txt`, `pyproject.toml`, `scripts/` y `.github/workflows/`.
 * `release`: Preparación de versiones y `CHANGELOG.md` (`chore(release): prepare vX.Y.Z`).
 
 ### Ejemplos de Commits Limpios

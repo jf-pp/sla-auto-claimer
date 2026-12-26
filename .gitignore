@@ -39,6 +39,7 @@ env/
 # Base de datos SQLite local (contiene tus PIDs e historial) y clave JWT local
 data/*.db
 data/*.db-journal
+data/*.db-shm
 data/*.db-wal
 data/*.sqlite
 data/*.json
