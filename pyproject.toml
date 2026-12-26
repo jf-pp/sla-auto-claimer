@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sla-auto-claimer"
-version = "1.2.0"
+version = "1.3.0"
 description = "Automatización por capas con escudo Anti-Ban y RBAC para canje de cupones en Solo Leveling: ARISE"
 readme = "README.md"
 requires-python = ">=3.11"

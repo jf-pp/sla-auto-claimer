@@ -2,7 +2,7 @@
 
 Todos los cambios notables de este proyecto se documentan en este archivo siguiendo el formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Semantic Versioning](https://semver.org/lang/es/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-25
 
 ### Added
 - **Confianza TLS nativa del sistema operativo (`truststore`, `SLA_USE_SYSTEM_CERTS`, ADR-0004):** activación en el arranque manteniendo verificación estricta y respetando variables CA personalizadas.

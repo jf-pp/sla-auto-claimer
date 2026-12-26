@@ -4,10 +4,10 @@
 
 ## Estado actual
 
-- Rama de integración `develop` sobre el último tag estable `v1.2.0` (`main`).
+- Versión estable `v1.3.0` en `main` sincronizada con `develop` (`57` archivos validados con `CheckAll OK`).
 - Arquitectura `clean-layered` (Nivel C) con entorno reproducible Python (`.venv`).
 - Suite de pruebas y auditoría AST en verde (`35/35` pruebas en `tests/`, incluyendo verificación de fronteras entre capas, imports sin usar, `print()` fuera de `presentation/`, bloques `except` silenciosos, referencias externas indebidas y patrones de secretos).
-- Cambios integrados en `develop` desde `v1.2.0`:
+- Cambios incluidos en `v1.3.0` (desde `v1.2.0`):
   - Verificación TLS contra el almacén nativo del sistema operativo mediante `truststore` (`SLA_USE_SYSTEM_CERTS`).
   - Polling adaptativo consciente de visibilidad en el dashboard web y filtrado selectivo de logs `GET /api/dashboard 200` en `uvicorn.access`.
   - Extracción de códigos con puntuación de confianza (`HIGH` / `REVIEW`), soporte de guiones bajos internos y candidatos de revisión manual en API y UI.
@@ -48,5 +48,6 @@
 
 ## Siguiente paso
 
-- Consolidar en una próxima iteración la preparación del release `v1.3.0` (`develop` -> `main`) o continuar con nuevas funcionalidades en ramas temáticas desde `develop`.
+- Publicar `main`, `develop` y el tag `v1.3.0` en `origin` (`git push origin main develop --tags`) cuando se solicite explícitamente.
+- Continuar con nuevas funcionalidades o mejoras en ramas temáticas desde `develop`.
 - Evaluar consolidar una única fuente de dependencias (`requirements.txt` vs `pyproject.toml`) y habilitar `ruff`/`mypy` cuando se estabilicen las dependencias.
